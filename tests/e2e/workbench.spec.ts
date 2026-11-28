@@ -1,0 +1,36 @@
+import { test, expect } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+
+test('knowledge workspace: real data, search, unique global graph, globe and agent integration', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.getByText('Core 已连接')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '从这里开始' }).first()).toBeVisible();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await mkdir('.data/previews', { recursive: true });
+  await page.screenshot({ path: '.data/previews/classic.png', fullPage: true });
+  await page.getByRole('textbox', { name: '搜索知识库' }).fill('知识文件');
+  await page.locator('.search-results').getByRole('button').first().click();
+  await expect(page.locator('.detail-scroll > h2')).toContainText('知识文件');
+  await page.getByRole('navigation', { name: '视图导航' }).getByRole('button', { name: /全局图/ }).click();
+  await expect(page.locator('.canvas-footer')).toContainText('3 节点');
+  await page.getByRole('navigation', { name: '视图导航' }).getByRole('button', { name: /地理图/ }).click();
+  await expect(page.locator('.canvas-footer')).toContainText('5 落点');
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await expect(page.getByText('三维视图暂不可用')).toHaveCount(0);
+  await page.screenshot({ path: '.data/previews/geographic.png', fullPage: true });
+  await page.getByRole('button', { name: '自动旋转' }).click();
+  await page.getByRole('button', { name: '暂停旋转' }).click();
+  await page.getByRole('button', { name: '适应视图' }).click();
+  await page.getByRole('button', { name: '适应视图' }).click();
+  await page.getByRole('button', { name: '接入 Agent' }).click();
+  await expect(page.getByRole('dialog')).toContainText('MCP');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('canvas').first()).toBeVisible();
+  const overflows = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflows).toBe(false);
+  expect(errors).toEqual([]);
+});

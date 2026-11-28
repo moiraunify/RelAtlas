@@ -1,0 +1,248 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import { visit } from 'unist-util-visit';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import {
+  metadataSchema, draftInputSchema,
+  type Diagnostic, type DraftInput, type GeographicData, type GraphData,
+  type KnowledgeNode, type KnowledgeEdge, type Project, type SearchHit,
+} from '@cbrain/contracts';
+
+type ParsedNote = { node: KnowledgeNode; markdown: string; links: string[]; relations: ReturnType<typeof metadataSchema.parse>['relations'] };
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const normalized = (value: string) => value.normalize('NFKC').toLowerCase();
+const slash = (value: string) => value.split(path.sep).join('/');
+
+export class CBrainError extends Error {
+  constructor(public code: string, message: string, public statusCode = 400) { super(message); }
+}
+
+export function parseNote(raw: string, filePath: string): ParsedNote {
+  const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
+  if (!match) throw new Error('缺少 CBrain frontmatter；请添加 cbrain_id、title、type。');
+  const meta = metadataSchema.parse(parseYaml(match[1]));
+  const markdown = raw.slice(match[0].length);
+  const links: string[] = [];
+  const tree = unified().use(remarkParse).parse(markdown);
+  visit(tree, 'text', (node) => {
+    for (const item of node.value.matchAll(/\[\[([^\]]+)\]\]/g)) {
+      const target = item[1].split('|')[0].split('#')[0].trim();
+      if (target) links.push(target);
+    }
+  });
+  visit(tree, 'link', (node) => {
+    if (!/^[a-z][a-z\d+.-]*:/i.test(node.url) && /\.md(?:#.*)?$/i.test(node.url)) {
+      try { links.push(decodeURIComponent(node.url.split('#')[0])); } catch { /* Invalid URI is not a resolved link. */ }
+    }
+  });
+  return {
+    node: {
+      id: meta.cbrain_id, title: meta.title, kind: meta.type, projectIds: meta.projects,
+      summary: meta.summary, tags: meta.tags, filePath, revision: hash(raw), demo: meta.demo,
+      ...(meta.location ? { location: meta.location } : {}),
+    },
+    markdown, links, relations: meta.relations,
+  };
+}
+
+async function markdownFiles(root: string, dir = root): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...await markdownFiles(root, full));
+    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) files.push(full);
+  }
+  return files;
+}
+
+export class KnowledgeStore {
+  private notes = new Map<string, ParsedNote>();
+  private edges: KnowledgeEdge[] = [];
+  private diagnostics: Diagnostic[] = [];
+  private revision = '';
+  private reloadQueue: Promise<void> = Promise.resolve();
+  constructor(public readonly vaultPath: string) {}
+
+  reload(): Promise<void> {
+    const operation = this.reloadQueue.then(() => this.rebuild());
+    this.reloadQueue = operation.catch(() => {});
+    return operation;
+  }
+
+  private async rebuild() {
+    const next = new Map<string, ParsedNote>();
+    const diagnostics: Diagnostic[] = [];
+    const blockedIds = new Set<string>();
+    for (const file of await markdownFiles(this.vaultPath)) {
+      const relative = slash(path.relative(this.vaultPath, file));
+      try {
+        // Ignore links/junctions swapped in after directory discovery.
+        const actual = await realpath(file);
+        if (!isInside(await realpath(this.vaultPath), actual)) continue;
+        const parsed = parseNote(await readFile(file, 'utf8'), relative);
+        if (blockedIds.has(parsed.node.id)) throw new Error(`重复 ID：${parsed.node.id}`);
+        const existing = next.get(parsed.node.id);
+        if (existing) {
+          next.delete(parsed.node.id);
+          blockedIds.add(parsed.node.id);
+          diagnostics.push({ filePath: existing.node.filePath, message: `重复 ID：${parsed.node.id}；冲突双方均暂不索引。` });
+          throw new Error(`重复 ID：${parsed.node.id}；冲突双方均暂不索引。`);
+        }
+        next.set(parsed.node.id, parsed);
+      } catch (error) {
+        diagnostics.push({ filePath: relative, message: error instanceof Error ? error.message : '无法读取文件' });
+      }
+    }
+    const lookup = new Map<string, Set<string>>();
+    const addLookup = (key: string, id: string) => {
+      const set = lookup.get(normalized(key)) ?? new Set<string>();
+      set.add(id); lookup.set(normalized(key), set);
+    };
+    for (const { node } of next.values()) {
+      addLookup(node.title, node.id);
+      addLookup(node.filePath.replace(/\.md$/i, ''), node.id);
+      addLookup(path.posix.basename(node.filePath, '.md'), node.id);
+    }
+    const edges = new Map<string, KnowledgeEdge>();
+    const add = (edge: Omit<KnowledgeEdge, 'id'>) => {
+      if (edge.source === edge.target) return;
+      const id = hash(`${edge.source}:${edge.type}:${edge.target}`).slice(0, 20);
+      edges.set(id, { id, ...edge });
+    };
+    for (const { node, links, relations } of next.values()) {
+      for (const projectId of node.projectIds) {
+        if (next.get(projectId)?.node.kind === 'project') {
+          add({ source: node.id, target: projectId, type: 'member_of', status: 'explicit', reason: '笔记 projects 属性声明的项目归属', evidenceIds: [node.id] });
+        } else diagnostics.push({ filePath: node.filePath, message: `未知项目：${projectId}` });
+      }
+      for (const link of links) {
+        const clean = link.replace(/\.md$/i, '');
+        const local = path.posix.normalize(path.posix.join(path.posix.dirname(node.filePath), clean));
+        const candidates = lookup.get(normalized(local)) ?? lookup.get(normalized(clean));
+        const target = next.has(clean) ? clean : candidates?.size === 1 ? [...candidates][0] : undefined;
+        if (target) add({ source: node.id, target, type: 'wikilink', status: 'explicit', reason: `正文链接：[[${link}]]`, evidenceIds: [node.id] });
+        else diagnostics.push({ filePath: node.filePath, message: `未解析或同名歧义链接：[[${link}]]` });
+      }
+      for (const relation of relations) {
+        if (!next.has(relation.target)) {
+          diagnostics.push({ filePath: node.filePath, message: `关系目标不存在：${relation.target}` }); continue;
+        }
+        add({ source: node.id, target: relation.target, type: relation.type, status: relation.status, reason: relation.reason, evidenceIds: [node.id] });
+      }
+    }
+    // Swap the entire snapshot only after successful rebuilding.
+    this.notes = next;
+    this.edges = [...edges.values()];
+    this.diagnostics = diagnostics;
+    this.revision = hash([...next.values()].map(n => `${n.node.id}:${n.node.revision}`).sort().join('|'));
+  }
+
+  status() {
+    return { revision: this.revision, nodeCount: this.notes.size, edgeCount: this.edges.length,
+      projectCount: this.projects().length, diagnostics: this.diagnostics,
+      demo: [...this.notes.values()].some(n => n.node.demo) };
+  }
+
+  projects(): Project[] {
+    return [...this.notes.values()].filter(n => n.node.kind === 'project').map(({ node }) => ({
+      ...node, nodeCount: [...this.notes.values()].filter(n => n.node.projectIds.includes(node.id)).length,
+    }));
+  }
+
+  read(id: string) {
+    const note = this.notes.get(id);
+    if (!note) throw new CBrainError('NOT_FOUND', '未找到知识对象', 404);
+    const edges = this.edges.filter(e => e.source === id || e.target === id);
+    const relatedIds = new Set(edges.flatMap(e => [e.source, e.target]).filter(other => other !== id));
+    const relatedNodes = [...relatedIds].map(other => this.notes.get(other)!.node);
+    return { node: note.node, markdown: note.markdown, edges, relatedNodes };
+  }
+
+  projectGraph(projectId: string): GraphData {
+    if (this.notes.get(projectId)?.node.kind !== 'project') throw new CBrainError('NOT_FOUND', '项目不存在', 404);
+    const nodes = [...this.notes.values()].map(n => n.node).filter(n => n.id === projectId || n.projectIds.includes(projectId));
+    const ids = new Set(nodes.map(n => n.id));
+    return { nodes, edges: this.edges.filter(e => ids.has(e.source) && ids.has(e.target)), revision: this.revision };
+  }
+
+  globalGraph(): GraphData {
+    const nodes = this.projects();
+    const ids = new Set(nodes.map(n => n.id));
+    const edges = this.edges.filter(e => ids.has(e.source) && ids.has(e.target));
+    const pairs = new Map<string, string[]>();
+    for (const { node } of this.notes.values()) {
+      if (node.kind === 'project') continue;
+      const projects = [...new Set(node.projectIds.filter(id => ids.has(id)))].sort();
+      for (let i = 0; i < projects.length; i++) for (let j = i + 1; j < projects.length; j++) {
+        const key = `${projects[i]}:${projects[j]}`;
+        pairs.set(key, [...(pairs.get(key) ?? []), node.id]);
+      }
+    }
+    for (const [pair, evidenceIds] of pairs) {
+      const [source, target] = pair.split(':');
+      // Explicit project relations take precedence; shared objects remain discoverable through membership.
+      if (edges.some(e => (e.source === source && e.target === target) || (e.target === source && e.source === target))) continue;
+      edges.push({ id: hash(pair).slice(0, 20), source, target, type: 'shared_knowledge', status: 'derived',
+        reason: `共享 ${evidenceIds.length} 个知识对象`, evidenceIds });
+    }
+    return { nodes, edges, revision: this.revision };
+  }
+
+  geographic(projectId?: string): GeographicData {
+    if (projectId && this.notes.get(projectId)?.node.kind !== 'project') throw new CBrainError('NOT_FOUND', '项目不存在', 404);
+    const eligible = (id: string) => !projectId || this.notes.get(id)?.node.projectIds.includes(projectId);
+    const markers = this.edges.filter(e => e.type === 'located_in' && e.status !== 'suggested' && eligible(e.source)).flatMap(edge => {
+      const entity = this.notes.get(edge.source)?.node;
+      const place = this.notes.get(edge.target)?.node;
+      if (!entity || !place?.location) return [];
+      return [{ id: edge.id, entityId: entity.id, placeId: place.id, title: entity.title,
+        placeTitle: place.title, ...place.location, reason: edge.reason, edgeId: edge.id }];
+    });
+    const paths = this.edges.filter(e => e.type === 'collaborates_with' && e.status !== 'suggested').flatMap(edge => {
+      const source = markers.filter(m => m.entityId === edge.source);
+      const target = markers.filter(m => m.entityId === edge.target);
+      // Multiple location roles require a choice; never invent a route between arbitrary offices.
+      if (source.length !== 1 || target.length !== 1) return [];
+      return [{ id: edge.id, source: source[0], target: target[0], edge }];
+    });
+    return { markers, paths, revision: this.revision };
+  }
+
+  search(query: string, projectId?: string, limit = 20): SearchHit[] {
+    if (projectId && this.notes.get(projectId)?.node.kind !== 'project') throw new CBrainError('NOT_FOUND', '项目不存在', 404);
+    const q = normalized(query.trim());
+    if (!q) return [];
+    return [...this.notes.values()].filter(n => !projectId || n.node.projectIds.includes(projectId) || n.node.id === projectId).flatMap(({ node, markdown }) => {
+      const text = normalized(markdown);
+      const at = text.indexOf(q);
+      const score = (normalized(node.title).includes(q) ? 10 : 0) + (normalized(node.summary).includes(q) ? 4 : 0) + (at >= 0 ? 1 : 0);
+      return score ? [{ node, score, excerpt: markdown.slice(Math.max(0, at - 50), Math.max(0, at - 50) + 220) }] : [];
+    }).sort((a, b) => b.score - a.score || a.node.title.localeCompare(b.node.title)).slice(0, Math.min(100, Math.max(1, limit)));
+  }
+
+  async createDraft(input: DraftInput) {
+    const data = draftInputSchema.parse(input);
+    for (const id of data.projectIds) if (this.notes.get(id)?.node.kind !== 'project') throw new CBrainError('INVALID_PROJECT', `项目不存在：${id}`);
+    const directory = path.join(this.vaultPath, 'AI outputs');
+    await mkdir(directory, { recursive: true });
+    if (!isInside(await realpath(this.vaultPath), await realpath(directory)) || (await lstat(directory)).isSymbolicLink()) {
+      throw new CBrainError('UNSAFE_PATH', '草稿目录必须位于 Vault 内部', 403);
+    }
+    const id = `draft-${randomUUID()}`;
+    const filePath = path.join(directory, `${id}.md`);
+    const meta = stringifyYaml({ cbrain_id: id, title: data.title, type: 'note', projects: data.projectIds, tags: ['AI草稿'] });
+    await writeFile(filePath, `---\n${meta}---\n\n${data.markdown}\n`, { encoding: 'utf8', flag: 'wx' });
+    await this.reload();
+    return this.read(id);
+  }
+}
+
+function isInside(root: string, candidate: string) {
+  const relative = path.relative(root, candidate);
+  return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
+}

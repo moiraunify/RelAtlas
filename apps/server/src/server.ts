@@ -1,0 +1,63 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
+import { z } from 'zod';
+import { CBrainError, type KnowledgeStore } from '@cbrain/core';
+import { draftInputSchema } from '@cbrain/contracts';
+
+export function createServer(store: KnowledgeStore, webRoot?: string) {
+  const app = Fastify({ logger: false, bodyLimit: 150_000 });
+  const querySchema = z.object({ projectId: z.string().optional() });
+  app.addHook('onRequest', async (request, reply) => {
+    const origin = request.headers.origin;
+    const host = request.headers.host ?? '';
+    // The service is local-only. Do not allow web pages on arbitrary origins to read or write the vault.
+    if (host && !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return reply.code(403).send({ error: { code: 'INVALID_HOST', message: '仅允许本机访问' } });
+    if (origin && origin !== `http://${host}` && !/^http:\/\/(127\.0\.0\.1|localhost):5173$/.test(origin)) {
+      return reply.code(403).send({ error: { code: 'INVALID_ORIGIN', message: '来源未获允许' } });
+    }
+    reply.header('X-Content-Type-Options', 'nosniff');
+  });
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof z.ZodError) return reply.code(400).send({ error: { code: 'INVALID_INPUT', message: error.issues.map(i => i.message).join('; ') } });
+    if (error instanceof CBrainError) return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    if (statusCode && statusCode < 500) return reply.code(statusCode).send({ error: { code: 'BAD_REQUEST', message: '请求格式不正确' } });
+    app.log.error(error);
+    return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: '内部错误，请检查服务日志' } });
+  });
+  app.get('/api/v1/status', async () => ({ name: 'CBrain', version: '0.1.0', ...store.status() }));
+  app.get('/api/v1/projects', async () => ({ projects: store.projects() }));
+  app.get('/api/v1/graphs/global', async () => store.globalGraph());
+  app.get('/api/v1/graphs/classic', async request => {
+    const { projectId } = z.object({ projectId: z.string().min(1) }).parse(request.query);
+    return store.projectGraph(projectId);
+  });
+  app.get('/api/v1/graphs/geographic', async request => store.geographic(querySchema.parse(request.query).projectId));
+  app.get('/api/v1/nodes/:id', async request => store.read(z.object({ id: z.string() }).parse(request.params).id));
+  app.get('/api/v1/search', async request => {
+    const query = z.object({ q: z.string().trim().min(1).max(300), projectId: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query);
+    return { hits: store.search(query.q, query.projectId, query.limit) };
+  });
+  app.post('/api/v1/drafts', async (request, reply) => {
+    const result = await store.createDraft(draftInputSchema.parse(request.body));
+    return reply.code(201).send(result);
+  });
+  if (webRoot && existsSync(path.join(webRoot, 'index.html'))) {
+    app.register(fastifyStatic, {
+      root: webRoot,
+      preCompressed: true,
+      setHeaders(reply, file) {
+        const hashedAsset = path.dirname(file) === path.join(webRoot, 'assets')
+          && /-[\w-]{8}\.(js|css)(?:\.gz)?$/.test(path.basename(file));
+        reply.header('Cache-Control', hashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
+    app.setNotFoundHandler((request, reply) => {
+      if (request.method === 'GET' && !request.url.startsWith('/api/') && !path.posix.extname(request.url.split('?')[0])) return reply.sendFile('index.html');
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: '未找到资源' } });
+    });
+  }
+  return app;
+}
