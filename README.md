@@ -1,4 +1,4 @@
-# CBrain
+# RelAtlas
 
 以 Obsidian Vault 为基础、与模型和 harness 解耦的个人知识系统。
 
