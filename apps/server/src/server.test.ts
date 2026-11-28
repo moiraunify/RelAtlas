@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { test } from 'node:test';
 import { fixture } from '../../../packages/core/src/test-fixture';
 import { createServer } from './server';
@@ -25,4 +28,24 @@ test('arbitrary browser origins and Host headers are rejected, including read-on
   assert.equal((await server.inject({ url: '/api/v1/projects', headers: { origin: 'https://example.com' } })).statusCode, 403);
   assert.equal((await server.inject({ url: '/api/v1/projects', headers: { host: 'example.com' } })).statusCode, 403);
   assert.equal((await server.inject({ url: '/api/v1/projects', headers: { origin: 'http://127.0.0.1:5173' } })).statusCode, 200);
+});
+
+test('precomputed land binaries support gzip and immutable hashed caching', async t => {
+  const { store, directory } = await fixture(t); await store.reload();
+  const webRoot = path.join(directory, 'web');
+  await mkdir(path.join(webRoot, 'assets'), { recursive: true });
+  await writeFile(path.join(webRoot, 'index.html'), '<html>test</html>');
+  const binary = Buffer.from([0, 10, 128, 255]);
+  await writeFile(path.join(webRoot, 'assets', 'globe-land-ABcd_123.bin'), binary);
+  await writeFile(path.join(webRoot, 'assets', 'globe-land-ABcd_123.bin.gz'), gzipSync(binary));
+  const server = createServer(store, webRoot); t.after(() => server.close());
+  const plain = await server.inject('/assets/globe-land-ABcd_123.bin');
+  assert.equal(plain.statusCode, 200);
+  assert.deepEqual(plain.rawPayload, binary);
+  const land = await server.inject({ url: '/assets/globe-land-ABcd_123.bin', headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(land.statusCode, 200);
+  assert.equal(land.headers['content-encoding'], 'gzip');
+  assert.match(String(land.headers['content-type']), /octet-stream/);
+  assert.equal(land.headers['cache-control'], 'public, max-age=31536000, immutable');
+  assert.deepEqual(gunzipSync(land.rawPayload), binary);
 });

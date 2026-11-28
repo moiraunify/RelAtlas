@@ -50,7 +50,7 @@ export function createServer(store: KnowledgeStore, webRoot?: string) {
       preCompressed: true,
       setHeaders(reply, file) {
         const hashedAsset = path.dirname(file) === path.join(webRoot, 'assets')
-          && /-[\w-]{8}\.(js|css)(?:\.gz)?$/.test(path.basename(file));
+          && /-[\w-]{8}\.(js|css|bin)(?:\.gz)?$/.test(path.basename(file));
         reply.header('Cache-Control', hashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache');
       },
     });

@@ -36,3 +36,33 @@ THIS SOFTWARE.
 ## 图形依赖兼容记录
 
 当前相机适应与地球定位使用即时切换，避免 `three-render-objects@1.46.0` 在搭配 Tween 23 时取消重叠相机动画产生 `Tween.remove` 错误。拖动、缩放与自动旋转可用。平滑飞行效果待图形依赖兼容验证后恢复，不修改 `node_modules` 中的上游源码。
+
+## 预生成海陆几何
+
+构建脚本使用 `three-conic-polygon-geometry@2.1.5` 和 `three-geojson-geometry@2.1.2`，按原有半径 100、曲率分辨率 5° 生成同一份 Natural Earth 轮廓的 GPU 缓冲，不简化或量化坐标。几何在本地生成并随构建打包。
+
+`apps/web/src/land/scene.ts` 中侧面材质的地下裁剪 shader 片段改自 `three-globe@2.45.6`，用于保持原版透明地球的深度与遮挡行为。上述三个库采用以下 MIT 许可：
+
+```text
+MIT License
+
+Copyright (c) 2019 Vasco Asturiano
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
