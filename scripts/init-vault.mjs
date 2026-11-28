@@ -7,7 +7,7 @@ import { seedData, serializeSeed } from './seed-data.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 config({ path: path.join(root, '.env'), quiet: true });
-const vault = path.resolve(root, process.env.CBRAIN_VAULT_PATH || 'vault');
+const vault = path.resolve(root, process.env.RELATLAS_VAULT_PATH || 'vault');
 if (existsSync(vault)) {
   console.log(`保留现有 Vault：${vault}（不会覆盖或重新添加示例）`);
 } else {

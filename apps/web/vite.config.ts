@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 export default defineConfig(({ mode }) => {
   const root = fileURLToPath(new URL('../../', import.meta.url));
-  const env = loadEnv(mode, root, 'CBRAIN_');
+  const env = loadEnv(mode, root, 'RELATLAS_');
   return {
     plugins: [react(), {
       name: 'prepare-globe-land',
@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
         },
       },
     }],
-    server: { proxy: { '/api': `http://127.0.0.1:${process.env.CBRAIN_PORT || env.CBRAIN_PORT || 4310}` } },
+    server: { proxy: { '/api': `http://127.0.0.1:${process.env.RELATLAS_PORT || env.RELATLAS_PORT || 4310}` } },
     build: {
       rolldownOptions: {
         output: {

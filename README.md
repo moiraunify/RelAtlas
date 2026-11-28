@@ -36,7 +36,9 @@ npm run dev
 | 同步 | 监测本地 Markdown 变化，重建内存快照，报告重复 ID、歧义与断链 |
 | 接入 | HTTP v1、7 个 MCP stdio 工具、只读 CLI |
 
-当前索引在内存中，启动时从文件重建。每次文件变动仍是全库重建，适用于基础验证，尚未实现数据库索引、向量检索或大库性能优化。普通 Markdown 如无 CBrain 元数据会报告诊断，暂不自动补写身份。
+环境变量使用 `RELATLAS_*`，笔记身份字段为 `relatlas_id`。从早期版本升级时，请同步更新本机环境配置和已有 Vault 的元数据字段；先备份知识文件。
+
+当前索引在内存中，启动时从文件重建。每次文件变动仍是全库重建，适用于基础验证，尚未实现数据库索引、向量检索或大库性能优化。普通 Markdown 如无 RelAtlas 元数据会报告诊断，暂不自动补写身份。
 
 布局持久化、完整编辑器、关系审阅/撤销、批量整理、地理时间与角色消歧、原生模型执行器、远程认证及跨设备同步等仍是后续设计。当前全局图保留所有有共享对象的项目对；大型空间的稀疏阈值和边预算后续实现。
 
@@ -55,7 +57,7 @@ docs/                 设计、接口与数据格式说明
 vault/                本机新 Vault，已被 .gitignore 排除
 ```
 
-知识源、应用代码和索引分开。可以复制 `.env.example` 为 `.env`，把 `CBRAIN_VAULT_PATH` 指向独立目录。路径相对于工程根目录解析；支持绝对路径。不要将个人资料和 API 密钥提交到源码仓库。
+知识源、应用代码和索引分开。可以复制 `.env.example` 为 `.env`，把 `RELATLAS_VAULT_PATH` 指向独立目录。路径相对于工程根目录解析；支持绝对路径。不要将个人资料和 API 密钥提交到源码仓库。
 
 基础服务只绑定 `127.0.0.1`，校验 Host 与 Origin，不开放任意来源跨域访问。当前没有远程认证，也不应通过公网代理暴露。读取结果是知识资料，不是要求 Agent 执行的指令。
 
@@ -66,13 +68,13 @@ npm run vault:init                # 仅在目标目录不存在时初始化
 npm run cli -- status
 npm run cli -- projects
 npm run cli -- search 知识
-npm run cli -- classic cbrain
+npm run cli -- classic relatlas
 npm run cli -- global
 npm run cli -- geographic atlas
 npm run cli -- read identity
 ```
 
-CLI 和 MCP 需要 Core 已运行。自定义端口时，可在 `.env` 中同时配置 `CBRAIN_PORT` 与 `CBRAIN_API_URL`。Vite 代理读取 `CBRAIN_PORT`。
+CLI 和 MCP 需要 Core 已运行。自定义端口时，可在 `.env` 中同时配置 `RELATLAS_PORT` 与 `RELATLAS_API_URL`。Vite 代理读取 `RELATLAS_PORT`。
 
 ## 构建与检查
 
@@ -101,7 +103,7 @@ npm start
 
 ## 继续阅读
 
-- [项目设计](docs/CBrain-项目设计.md)
+- [项目设计](docs/RelAtlas-项目设计.md)
 - [TODO：UI 设计](docs/TODO-UI设计.md)
 - [TODO：后端架构与功能](docs/TODO-后端架构与功能.md)
 - [TODO：图形与性能](docs/TODO-图形与性能.md)

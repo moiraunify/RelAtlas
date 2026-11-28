@@ -1,5 +1,5 @@
 {
-  "name": "cbrain",
+  "name": "relatlas",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,8 +16,8 @@
     "dev": "node --import tsx scripts/dev.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test packages/core/src/core.test.ts apps/server/src/server.test.ts",
-    "build": "npm run typecheck && npm run build -w @cbrain/web",
-    "start": "npm run start -w @cbrain/server",
+    "build": "npm run typecheck && npm run build -w @relatlas/web",
+    "start": "npm run start -w @relatlas/server",
     "mcp": "tsx packages/mcp/src/index.ts",
     "cli": "tsx apps/server/src/cli.ts",
     "test:e2e": "playwright test",

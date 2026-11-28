@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Globe, { type GlobeMethods } from 'react-globe.gl';
 import { MeshPhongMaterial, Quaternion, Vector3, type Group } from 'three';
-import type { GeographicData, GeoMarker } from '@cbrain/contracts';
+import type { GeographicData, GeoMarker } from '@relatlas/contracts';
 import { loadLand } from './land/load';
 import { createLandObject, stopLandObject, updateLandObject } from './land/scene';
 import type { LandData } from './land/format';

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { watch } from 'chokidar';
-import { KnowledgeStore } from '@cbrain/core';
+import { KnowledgeStore } from '@relatlas/core';
 import { createServer } from './server';
 import { port, repositoryRoot, vaultPath } from './config';
 
@@ -16,7 +16,7 @@ watcher.on('all', (_event, file) => {
 });
 watcher.on('error', error => console.error('文件监测错误', error));
 await server.listen({ port, host: '127.0.0.1' });
-console.log(`CBrain core: http://127.0.0.1:${port}\nVault: ${vaultPath}`);
+console.log(`RelAtlas core: http://127.0.0.1:${port}\nVault: ${vaultPath}`);
 async function close() { clearTimeout(timer); await watcher.close(); await server.close(); }
 process.once('SIGINT', () => void close());
 process.once('SIGTERM', () => void close());

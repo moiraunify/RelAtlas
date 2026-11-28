@@ -9,20 +9,20 @@ import {
   metadataSchema, draftInputSchema,
   type Diagnostic, type DraftInput, type GeographicData, type GraphData,
   type KnowledgeNode, type KnowledgeEdge, type Project, type SearchHit,
-} from '@cbrain/contracts';
+} from '@relatlas/contracts';
 
 type ParsedNote = { node: KnowledgeNode; markdown: string; links: string[]; relations: ReturnType<typeof metadataSchema.parse>['relations'] };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const normalized = (value: string) => value.normalize('NFKC').toLowerCase();
 const slash = (value: string) => value.split(path.sep).join('/');
 
-export class CBrainError extends Error {
+export class RelAtlasError extends Error {
   constructor(public code: string, message: string, public statusCode = 400) { super(message); }
 }
 
 export function parseNote(raw: string, filePath: string): ParsedNote {
   const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
-  if (!match) throw new Error('缺少 CBrain frontmatter；请添加 cbrain_id、title、type。');
+  if (!match) throw new Error('缺少 RelAtlas frontmatter；请添加 relatlas_id、title、type。');
   const meta = metadataSchema.parse(parseYaml(match[1]));
   const markdown = raw.slice(match[0].length);
   const links: string[] = [];
@@ -40,7 +40,7 @@ export function parseNote(raw: string, filePath: string): ParsedNote {
   });
   return {
     node: {
-      id: meta.cbrain_id, title: meta.title, kind: meta.type, projectIds: meta.projects,
+      id: meta.relatlas_id, title: meta.title, kind: meta.type, projectIds: meta.projects,
       summary: meta.summary, tags: meta.tags, filePath, revision: hash(raw), demo: meta.demo,
       ...(meta.location ? { location: meta.location } : {}),
     },
@@ -156,7 +156,7 @@ export class KnowledgeStore {
 
   read(id: string) {
     const note = this.notes.get(id);
-    if (!note) throw new CBrainError('NOT_FOUND', '未找到知识对象', 404);
+    if (!note) throw new RelAtlasError('NOT_FOUND', '未找到知识对象', 404);
     const edges = this.edges.filter(e => e.source === id || e.target === id);
     const relatedIds = new Set(edges.flatMap(e => [e.source, e.target]).filter(other => other !== id));
     const relatedNodes = [...relatedIds].map(other => this.notes.get(other)!.node);
@@ -164,7 +164,7 @@ export class KnowledgeStore {
   }
 
   projectGraph(projectId: string): GraphData {
-    if (this.notes.get(projectId)?.node.kind !== 'project') throw new CBrainError('NOT_FOUND', '项目不存在', 404);
+    if (this.notes.get(projectId)?.node.kind !== 'project') throw new RelAtlasError('NOT_FOUND', '项目不存在', 404);
     const nodes = [...this.notes.values()].map(n => n.node).filter(n => n.id === projectId || n.projectIds.includes(projectId));
     const ids = new Set(nodes.map(n => n.id));
     return { nodes, edges: this.edges.filter(e => ids.has(e.source) && ids.has(e.target)), revision: this.revision };
@@ -194,7 +194,7 @@ export class KnowledgeStore {
   }
 
   geographic(projectId?: string): GeographicData {
-    if (projectId && this.notes.get(projectId)?.node.kind !== 'project') throw new CBrainError('NOT_FOUND', '项目不存在', 404);
+    if (projectId && this.notes.get(projectId)?.node.kind !== 'project') throw new RelAtlasError('NOT_FOUND', '项目不存在', 404);
     const eligible = (id: string) => !projectId || this.notes.get(id)?.node.projectIds.includes(projectId);
     const markers = this.edges.filter(e => e.type === 'located_in' && e.status !== 'suggested' && eligible(e.source)).flatMap(edge => {
       const entity = this.notes.get(edge.source)?.node;
@@ -214,7 +214,7 @@ export class KnowledgeStore {
   }
 
   search(query: string, projectId?: string, limit = 20): SearchHit[] {
-    if (projectId && this.notes.get(projectId)?.node.kind !== 'project') throw new CBrainError('NOT_FOUND', '项目不存在', 404);
+    if (projectId && this.notes.get(projectId)?.node.kind !== 'project') throw new RelAtlasError('NOT_FOUND', '项目不存在', 404);
     const q = normalized(query.trim());
     if (!q) return [];
     return [...this.notes.values()].filter(n => !projectId || n.node.projectIds.includes(projectId) || n.node.id === projectId).flatMap(({ node, markdown }) => {
@@ -227,15 +227,15 @@ export class KnowledgeStore {
 
   async createDraft(input: DraftInput) {
     const data = draftInputSchema.parse(input);
-    for (const id of data.projectIds) if (this.notes.get(id)?.node.kind !== 'project') throw new CBrainError('INVALID_PROJECT', `项目不存在：${id}`);
+    for (const id of data.projectIds) if (this.notes.get(id)?.node.kind !== 'project') throw new RelAtlasError('INVALID_PROJECT', `项目不存在：${id}`);
     const directory = path.join(this.vaultPath, 'AI outputs');
     await mkdir(directory, { recursive: true });
     if (!isInside(await realpath(this.vaultPath), await realpath(directory)) || (await lstat(directory)).isSymbolicLink()) {
-      throw new CBrainError('UNSAFE_PATH', '草稿目录必须位于 Vault 内部', 403);
+      throw new RelAtlasError('UNSAFE_PATH', '草稿目录必须位于 Vault 内部', 403);
     }
     const id = `draft-${randomUUID()}`;
     const filePath = path.join(directory, `${id}.md`);
-    const meta = stringifyYaml({ cbrain_id: id, title: data.title, type: 'note', projects: data.projectIds, tags: ['AI草稿'] });
+    const meta = stringifyYaml({ relatlas_id: id, title: data.title, type: 'note', projects: data.projectIds, tags: ['AI草稿'] });
     await writeFile(filePath, `---\n${meta}---\n\n${data.markdown}\n`, { encoding: 'utf8', flag: 'wx' });
     await this.reload();
     return this.read(id);

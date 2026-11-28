@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import ForceGraph3D, { type ForceGraphMethods } from 'react-force-graph-3d';
 import { AdditiveBlending, CanvasTexture, Group, Mesh, MeshBasicMaterial, SphereGeometry, Sprite, SpriteMaterial } from 'three';
-import type { GraphData, KnowledgeNode, KnowledgeEdge } from '@cbrain/contracts';
+import type { GraphData, KnowledgeNode, KnowledgeEdge } from '@relatlas/contracts';
 
 type RenderNode = KnowledgeNode & { x?: number; y?: number; z?: number };
 type RenderLink = Omit<KnowledgeEdge, 'source' | 'target'> & { source: string | RenderNode; target: string | RenderNode };

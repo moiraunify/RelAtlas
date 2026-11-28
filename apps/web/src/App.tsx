@@ -1,7 +1,7 @@
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDownLeft, ArrowUpRight, BookOpen, Box, ChevronRight, CircleDot, Code2, Compass, FileText, FolderClosed, Globe2, Maximize2, Network, Pause, Play, Search, Sparkles, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import { kindLabels, type GeographicData, type GraphData, type KnowledgeEdge, type KnowledgeNode, type Project, type SearchHit } from '@cbrain/contracts';
+import { kindLabels, type GeographicData, type GraphData, type KnowledgeEdge, type KnowledgeNode, type Project, type SearchHit } from '@relatlas/contracts';
 import { get, type Status } from './api';
 
 const loadGraphView = () => import('./GraphView');
@@ -31,7 +31,7 @@ class CanvasBoundary extends Component<{ children: ReactNode }, { failed: boolea
 export function App() {
   const [view, setView] = useState<View>('classic');
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState('cbrain');
+  const [projectId, setProjectId] = useState('relatlas');
   const [status, setStatus] = useState<Status | null>(null);
   const [graph, setGraph] = useState<GraphData | null>(null);
   const [geo, setGeo] = useState<GeographicData | null>(null);
@@ -141,7 +141,7 @@ export function App() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <a className="brand" href="/" aria-label="CBrain 首页"><span className="brand-mark"><Network size={23} /></span><span>CBrain<span className="brand-version"> / 0.1</span></span></a>
+      <a className="brand" href="/" aria-label="RelAtlas 首页"><span className="brand-mark"><Network size={23} /></span><span>RelAtlas<span className="brand-version"> / 0.1</span></span></a>
       <div className="workspace-card"><span className="workspace-symbol">P</span><div><strong>Personal Space</strong><span>你的个人知识空间</span></div><span className="status-dot" /></div>
       <div className="nav-label">探索空间 <span>EXPLORE</span></div>
       <nav aria-label="视图导航">{(Object.keys(viewInfo) as View[]).map(key => {
@@ -176,8 +176,8 @@ export function App() {
       </div>
       <section className="summary-strip"><div><span className="metric-icon"><FileText size={17} /></span><span><small>知识对象</small><strong>{status?.nodeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><Network size={17} /></span><span><small>知识连接</small><strong>{status?.edgeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><FolderClosed size={17} /></span><span><small>项目空间</small><strong>{status?.projectCount ?? '—'}</strong></span></div><div className="index-status"><span className="metric-icon"><Sparkles size={17} /></span><span><small>索引状态</small><strong>{status ? status.diagnostics.length ? `${status.diagnostics.length} 条诊断` : '已同步' : '等待服务'}</strong></span></div></section>
       {status && status.diagnostics.length > 0 && <details className="diagnostics"><summary>查看 {status.diagnostics.length} 条 Vault 诊断</summary>{status.diagnostics.map((d, i) => <p key={i}><code>{d.filePath}</code> · {d.message}</p>)}</details>}
-      <footer className="app-footer"><span>CBrain / Personal Knowledge Space</span><span>{status?.demo ? '演示数据 · 人物、机构及合作关系均为虚构' : '本地知识 · 文件优先'}<span className="footer-separator">/</span>v0.1 Foundation</span></footer>
+      <footer className="app-footer"><span>RelAtlas / Personal Knowledge Space</span><span>{status?.demo ? '演示数据 · 人物、机构及合作关系均为虚构' : '本地知识 · 文件优先'}<span className="footer-separator">/</span>v0.1 Foundation</span></footer>
     </main>
-    {connecting && <div className="modal-backdrop" onClick={() => setConnecting(false)}><section className="connect-modal" role="dialog" aria-modal="true" aria-labelledby="connect-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><span className="eyebrow">HARNESS INDEPENDENT</span><button className="icon-button" aria-label="关闭接入说明" onClick={() => setConnecting(false)}><X size={18} /></button></div><h2 id="connect-title">把 Agent 连接到你的知识</h2><p>HTTP、MCP 与 CLI 访问同一个 Core。当前支持检索、读图、阅读与创建草稿。</p><h3>HTTP API</h3><pre>GET http://127.0.0.1:4310/api/v1/projects{'\n'}GET http://127.0.0.1:4310/api/v1/search?q=知识</pre><h3>MCP · stdio</h3><pre>{JSON.stringify({ mcpServers: { cbrain: { command: 'node', args: ['D:/Agents/CBrain/node_modules/tsx/dist/cli.mjs', 'D:/Agents/CBrain/packages/mcp/src/index.ts'], env: { CBRAIN_API_URL: 'http://127.0.0.1:4310' } } } }, null, 2)}</pre><h3>CLI · 在工程根目录运行</h3><pre>npm run cli -- search 知识{'\n'}npm run cli -- global</pre><p className="modal-footnote">请先启动 Core。草稿写入 AI outputs/；原文覆盖、批量整理与原生模型运行器后续扩展。自定义端口后请同步调整连接地址。</p></section></div>}
+    {connecting && <div className="modal-backdrop" onClick={() => setConnecting(false)}><section className="connect-modal" role="dialog" aria-modal="true" aria-labelledby="connect-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><span className="eyebrow">HARNESS INDEPENDENT</span><button className="icon-button" aria-label="关闭接入说明" onClick={() => setConnecting(false)}><X size={18} /></button></div><h2 id="connect-title">把 Agent 连接到你的知识</h2><p>HTTP、MCP 与 CLI 访问同一个 Core。当前支持检索、读图、阅读与创建草稿。</p><h3>HTTP API</h3><pre>GET http://127.0.0.1:4310/api/v1/projects{'\n'}GET http://127.0.0.1:4310/api/v1/search?q=知识</pre><h3>MCP · stdio</h3><pre>{JSON.stringify({ mcpServers: { relatlas: { command: 'node', args: ['--import', 'tsx', 'packages/mcp/src/index.ts'], cwd: '你的工程绝对路径', env: { RELATLAS_API_URL: 'http://127.0.0.1:4310' } } } }, null, 2)}</pre><h3>CLI · 在工程根目录运行</h3><pre>npm run cli -- search 知识{'\n'}npm run cli -- global</pre><p className="modal-footnote">请先启动 Core，并将 MCP 配置中的 cwd 替换为实际工程目录。草稿写入 AI outputs/；原文覆盖、批量整理与原生模型运行器后续扩展。自定义端口后请同步调整连接地址。</p></section></div>}
   </div>;
 }

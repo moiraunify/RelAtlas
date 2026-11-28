@@ -12,7 +12,7 @@ export const relationSchema = z.object({
 });
 
 export const metadataSchema = z.object({
-  cbrain_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/),
+  relatlas_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/),
   title: z.string().min(1),
   type: nodeKindSchema.default('note'),
   projects: z.array(z.string()).default([]),

@@ -3,8 +3,8 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
-import { CBrainError, type KnowledgeStore } from '@cbrain/core';
-import { draftInputSchema } from '@cbrain/contracts';
+import { RelAtlasError, type KnowledgeStore } from '@relatlas/core';
+import { draftInputSchema } from '@relatlas/contracts';
 
 export function createServer(store: KnowledgeStore, webRoot?: string) {
   const app = Fastify({ logger: false, bodyLimit: 150_000 });
@@ -21,13 +21,13 @@ export function createServer(store: KnowledgeStore, webRoot?: string) {
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError) return reply.code(400).send({ error: { code: 'INVALID_INPUT', message: error.issues.map(i => i.message).join('; ') } });
-    if (error instanceof CBrainError) return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
+    if (error instanceof RelAtlasError) return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
     const statusCode = (error as { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) return reply.code(statusCode).send({ error: { code: 'BAD_REQUEST', message: '请求格式不正确' } });
     app.log.error(error);
     return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: '内部错误，请检查服务日志' } });
   });
-  app.get('/api/v1/status', async () => ({ name: 'CBrain', version: '0.1.0', ...store.status() }));
+  app.get('/api/v1/status', async () => ({ name: 'RelAtlas', version: '0.1.0', ...store.status() }));
   app.get('/api/v1/projects', async () => ({ projects: store.projects() }));
   app.get('/api/v1/graphs/global', async () => store.globalGraph());
   app.get('/api/v1/graphs/classic', async request => {

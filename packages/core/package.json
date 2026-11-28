@@ -1,11 +1,11 @@
 {
-  "name": "@cbrain/core",
+  "name": "@relatlas/core",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@cbrain/contracts": "0.1.0",
+    "@relatlas/contracts": "0.1.0",
     "remark-parse": "^11.0.0",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.0.0",

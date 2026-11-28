@@ -1,7 +1,7 @@
 import './config';
 
 const [command = 'status', ...args] = process.argv.slice(2);
-const base = process.env.CBRAIN_API_URL || `http://127.0.0.1:${process.env.CBRAIN_PORT || 4310}`;
+const base = process.env.RELATLAS_API_URL || `http://127.0.0.1:${process.env.RELATLAS_PORT || 4310}`;
 const routes: Record<string, string> = {
   status: '/status', projects: '/projects', global: '/graphs/global',
   classic: `/graphs/classic?projectId=${encodeURIComponent(args[0] || '')}`,
@@ -16,5 +16,5 @@ else {
     const data = await response.json();
     console.log(JSON.stringify(data, null, 2));
     if (!response.ok) process.exitCode = 1;
-  } catch (error) { console.error('无法连接 CBrain，请先启动服务。', error instanceof Error ? error.message : error); process.exitCode = 1; }
+  } catch (error) { console.error('无法连接 RelAtlas，请先启动服务。', error instanceof Error ? error.message : error); process.exitCode = 1; }
 }

@@ -5,6 +5,8 @@ test('knowledge workspace: real data, search, unique global graph, globe and age
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
+  await expect(page).toHaveTitle(/RelAtlas/);
+  await expect(page.getByRole('link', { name: 'RelAtlas 首页' })).toBeVisible();
   await expect(page.getByText('Core 已连接')).toBeVisible();
   await expect(page.getByRole('heading', { name: '从这里开始' }).first()).toBeVisible();
   await expect(page.locator('canvas').first()).toBeVisible();

@@ -6,11 +6,11 @@
 
 ```markdown
 ---
-cbrain_id: note-example
+relatlas_id: note-example
 title: 一条笔记
 type: note
 projects:
-  - cbrain
+  - relatlas
 summary: 简短说明
 tags:
   - 设计
@@ -21,7 +21,7 @@ tags:
 这里可以使用 [[稳定身份]]、[[稳定身份|别名]]，或 [相对链接](../Notes/稳定身份.md)。
 ```
 
-- `cbrain_id` 必填：1–128 个英文字母、数字、下划线或连字符，以字母或数字开头。重命名文件时保持不变。
+- `relatlas_id` 必填：1–128 个英文字母、数字、下划线或连字符，以字母或数字开头。重命名文件时保持不变。
 - `title` 必填。`type` 默认为 `note`。
 - `projects` 是项目稳定 ID 列表，默认空列表。可以同时属于多个项目。
 - 类型支持 `project`、`note`、`source`、`concept`、`person`、`organization`、`place`、`event`。
@@ -34,7 +34,7 @@ tags:
 
 正文支持 wiki 链接和指向 `.md` 的相对 Markdown 链接。优先匹配相对路径，再匹配文件路径、标题和文件名；也支持直接以稳定 ID 为 wiki 目标。代码块和行内代码中的示例不建立链接。
 
-同名歧义和未解析目标写入诊断，不随意选择对象。重复稳定 ID 的冲突记录均暂不索引。不符合 CBrain 元数据格式的文件保留原样并报告诊断，不自动改写。
+同名歧义和未解析目标写入诊断，不随意选择对象。重复稳定 ID 的冲突记录均暂不索引。不符合 RelAtlas 元数据格式的文件保留原样并报告诊断，不自动改写。
 
 基础版尚未实现 Obsidian 全部别名、附件、标题块嵌入和链接解析语义。链接支持范围以测试和此处说明为准。
 
@@ -57,7 +57,7 @@ relations:
 地点：
 
 ```yaml
-cbrain_id: shanghai
+relatlas_id: shanghai
 title: 上海
 type: place
 projects: [atlas]
@@ -70,7 +70,7 @@ location:
 实体：
 
 ```yaml
-cbrain_id: example-person
+relatlas_id: example-person
 title: 示例人物
 type: person
 projects: [atlas]

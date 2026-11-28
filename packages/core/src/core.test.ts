@@ -7,7 +7,7 @@ import { parseNote } from './index';
 import { fixture } from './test-fixture';
 
 test('Markdown code examples do not create links; wiki aliases and Markdown links do', () => {
-  const parsed = parseNote('---\ncbrain_id: test\ntitle: test\n---\n[[Actual|名称]] `[[Inline]]`\n\n```md\n[[Code]]\n```\n[Other](Other.md)', 'test.md');
+  const parsed = parseNote('---\nrelatlas_id: test\ntitle: test\n---\n[[Actual|名称]] `[[Inline]]`\n\n```md\n[[Code]]\n```\n[Other](Other.md)', 'test.md');
   assert.deepEqual(parsed.links, ['Actual', 'Other.md']);
 });
 
@@ -78,9 +78,9 @@ test('drafts use unique safe filenames, survive reindex, and validate project me
 
 test('symlinked folders cannot import or receive files outside the vault', async t => {
   const { store, directory } = await fixture(t);
-  const outside = await mkdtemp(path.join(tmpdir(), 'cbrain-test-'));
-  t.after(async () => { const rel = path.relative(tmpdir(), outside); assert.ok(rel.startsWith('cbrain-test-') && !rel.startsWith('..')); await rm(outside, { recursive: true, force: true }); });
-  await writeFile(path.join(outside, 'secret.md'), '---\ncbrain_id: secret\ntitle: secret\n---\nprivate');
+  const outside = await mkdtemp(path.join(tmpdir(), 'relatlas-test-'));
+  t.after(async () => { const rel = path.relative(tmpdir(), outside); assert.ok(rel.startsWith('relatlas-test-') && !rel.startsWith('..')); await rm(outside, { recursive: true, force: true }); });
+  await writeFile(path.join(outside, 'secret.md'), '---\nrelatlas_id: secret\ntitle: secret\n---\nprivate');
   await symlink(outside, path.join(directory, 'AI outputs'), process.platform === 'win32' ? 'junction' : 'dir');
   await store.reload();
   assert.throws(() => store.read('secret'));
