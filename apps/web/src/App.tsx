@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDownLeft, ArrowUpRight, BookOpen, Box, ChevronRight, CircleDot, Code2, Compass, FileText, FolderClosed, Globe2, Maximize2, Network, Pause, Play, Plus, Search, Sparkles, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { kindLabels, type GeographicData, type GraphData, type KnowledgeEdge, type KnowledgeNode, type Project, type SearchHit } from '@relatlas/contracts';
@@ -6,6 +6,7 @@ import { get, type Status } from './api';
 import { loadLand } from './land/load';
 import { CanvasBoundary } from './CanvasBoundary';
 import { ProjectCreateDialog, type PendingProject, type ProjectGraphType } from './ProjectCreateDialog';
+import { useSidebarResize } from './useSidebarResize';
 
 const loadGraphView = () => import('./GraphView');
 const loadGlobeView = () => import('./GlobeView');
@@ -27,6 +28,7 @@ const viewInfo = {
 };
 
 export function App() {
+  const sidebar = useSidebarResize();
   const [view, setView] = useState<View>('classic');
   const [projects, setProjects] = useState<Project[]>([]);
   const [pendingProjects, setPendingProjects] = useState<PendingProject[]>([]);
@@ -186,8 +188,8 @@ export function App() {
     preloadView(graphType);
   }
 
-  return <div className="app-shell">
-    <aside className="sidebar">
+  return <div className={`app-shell${sidebar.resizing ? ' sidebar-resizing' : ''}`} style={{ '--sidebar-preferred-width': `${sidebar.width}px` } as CSSProperties}>
+    <aside id="workspace-sidebar" className="sidebar">
       <a className="brand" href="/" aria-label="RelAtlas 首页"><span className="brand-mark"><Network size={23} /></span><span>RelAtlas<span className="brand-version"> / 0.1</span></span></a>
       <div className="workspace-card"><span className="workspace-symbol">P</span><div><strong>Personal Space</strong><span>你的个人知识空间</span></div><span className="status-dot" /></div>
       <div className="nav-label">探索空间 <span>EXPLORE</span></div>
@@ -201,6 +203,7 @@ export function App() {
       </div>
       <div className="sidebar-bottom"><div className="local-note"><span className="status-dot" /><span>本地 Vault</span><span className="local-label">FILE FIRST</span></div><p>知识属于你。<br />连接由你决定。</p><button className="agent-button" onClick={() => setConnecting(true)}><Code2 size={16} />接入 Agent<ArrowUpRight size={14} /></button></div>
     </aside>
+    <div className="sidebar-resizer" role="separator" aria-label="调整左侧边栏宽度" aria-orientation="vertical" aria-controls="workspace-sidebar" aria-valuemin={sidebar.minimum} aria-valuemax={sidebar.maximum} aria-valuenow={sidebar.width} aria-valuetext={`${sidebar.width} 像素`} tabIndex={0} title="拖动调整侧栏宽度，双击恢复默认" {...sidebar.handleProps} />
 
     <main className="main">
       <header className="topbar"><div className="breadcrumb">Personal Space<ChevronRight size={13} /><strong>{currentProject?.title || info.title}</strong></div><div className="search-container"><Search size={15} /><input ref={input} aria-label="搜索知识库" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索你的知识" /><kbd>Ctrl K</kbd>{search && <button className="icon-button" aria-label="清空搜索" onClick={() => setSearch('')}><X size={13} /></button>}{search.trim() && <div className="search-results"><div className="search-caption">全文检索 · {hits.length} 条结果</div>{searchError ? <p>{searchError}</p> : hits.length ? hits.map(hit => <button key={hit.node.id} onClick={() => { openProject(hit.node.kind === 'project' ? hit.node.id : hit.node.projectIds[0] || projectId, hit.node.id); setSearch(''); }}><FileText size={15} /><span><strong>{hit.node.title}</strong><small>{hit.node.summary || hit.node.filePath}</small></span><span className="result-kind">{kindLabels[hit.node.kind]}</span></button>) : <p>没有匹配的知识。试试“知识”或“地理”。</p>}</div>}</div><div className="service-status"><span className={`status-dot ${error ? 'offline' : ''}`} />{status ? 'Core 已连接' : '连接中'}</div></header>

@@ -1,0 +1,71 @@
+import { test, expect } from '@playwright/test';
+
+test('sidebar drag resizes the canvas, persists width, supports reset and stays compact on mobile', async ({ page }) => {
+  await page.goto('/');
+  const handle = page.getByRole('separator', { name: '调整左侧边栏宽度' });
+  const sidebar = page.locator('.sidebar');
+  const canvas = page.locator('.graph-stage[data-graph="classic"] canvas');
+  await expect(page.locator('.graph-render')).toBeVisible();
+  const originalCanvas = await canvas.elementHandle();
+  const before = (await canvas.boundingBox())!.width;
+  const drag = async (target: number) => {
+    const bounds = (await handle.boundingBox())!;
+    await page.mouse.move(bounds.x + bounds.width / 2, 160);
+    await page.mouse.down();
+    await page.mouse.move(target, 160, { steps: 8 });
+    await page.mouse.up();
+  };
+  await expect(handle).toHaveAttribute('aria-valuenow', '232');
+  await drag(312);
+  await expect.poll(async () => Math.round((await sidebar.boundingBox())!.width)).toBe(312);
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBeLessThan(before - 70);
+  expect(await originalCanvas!.evaluate(node => node === document.querySelector('.graph-stage[data-graph="classic"] canvas'))).toBe(true);
+  expect(Math.round((await page.locator('.main').boundingBox())!.x)).toBe(312);
+  await page.reload();
+  await expect(handle).toHaveAttribute('aria-valuenow', '312');
+  await handle.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(handle).toHaveAttribute('aria-valuenow', '300');
+  await page.keyboard.press('End');
+  await expect(handle).toHaveAttribute('aria-valuenow', '420');
+  await page.keyboard.press('Home');
+  await expect(handle).toHaveAttribute('aria-valuenow', '232');
+  await drag(20);
+  await expect(handle).toHaveAttribute('aria-valuenow', '180');
+  await drag(1300);
+  await expect(handle).toHaveAttribute('aria-valuenow', '420');
+  await expect(page.locator('.app-shell')).not.toHaveClass(/sidebar-resizing/);
+  await page.screenshot({ path: '.data/previews/sidebar-resized.png' });
+  await handle.dblclick({ position: { x: 4, y: 160 } });
+  await expect(handle).toHaveAttribute('aria-valuenow', '232');
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await handle.focus();
+  await page.keyboard.press('End');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(handle).toBeHidden();
+  await expect.poll(async () => Math.round((await sidebar.boundingBox())!.width)).toBe(60);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
+});
+
+test('sidebar remains adjustable when browser preference storage is unavailable', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    Storage.prototype.getItem = () => { throw new Error('Storage disabled'); };
+    Storage.prototype.setItem = () => { throw new Error('Storage disabled'); };
+    Storage.prototype.removeItem = () => { throw new Error('Storage disabled'); };
+  });
+  await page.goto('/');
+  const handle = page.getByRole('separator', { name: '调整左侧边栏宽度' });
+  await expect(handle).toHaveAttribute('aria-valuenow', '232');
+  await handle.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(handle).toHaveAttribute('aria-valuenow', '244');
+  await page.keyboard.press('Home');
+  await expect(handle).toHaveAttribute('aria-valuenow', '232');
+  await expect(page.getByRole('button', { name: '新建项目', exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
