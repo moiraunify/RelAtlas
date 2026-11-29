@@ -26,10 +26,10 @@ test('a lost cached graph recovers locally without refreshing or rebuilding the 
   const classic = page.locator('.graph-stage[data-graph="classic"]'), global = page.locator('.graph-stage[data-graph="global"]');
   const nav = page.getByRole('navigation');
   await expect(classic.locator('.graph-render')).toBeVisible();
-  await nav.getByRole('button', { name: /全局图/ }).click();
+  await nav.getByRole('button', { name: /全局/ }).click();
   await expect(global.locator('.graph-render')).toBeVisible();
   const globalCanvas = await global.locator('canvas').elementHandle();
-  await nav.getByRole('button', { name: /地理图/ }).click();
+  await nav.getByRole('button', { name: /世界/ }).click();
   await expect(page.locator('.globe-render')).toBeVisible();
   const globeCanvas = await page.locator('.globe-render canvas').elementHandle();
   const oldClassic = await classic.locator('canvas').elementHandle();
@@ -37,7 +37,7 @@ test('a lost cached graph recovers locally without refreshing or rebuilding the 
   await loseContext(classic.locator('canvas'));
   await expect.poll(() => oldClassic!.evaluate(node => node.isConnected)).toBe(false);
   await expect(classic).toHaveAttribute('aria-busy', 'false');
-  await nav.getByRole('button', { name: /经典图/ }).click();
+  await nav.getByRole('button', { name: /图谱/ }).click();
   await expect(classic.locator('.graph-render')).toBeVisible();
   await expectHealthy(classic.locator('canvas'));
   expect(await globalCanvas!.evaluate(node => node === document.querySelector('.graph-stage[data-graph="global"] canvas'))).toBe(true);
@@ -45,12 +45,12 @@ test('a lost cached graph recovers locally without refreshing or rebuilding the 
   await expect(page.locator('.canvas-wrap canvas')).toHaveCount(3);
 
   // Global and geographic views have independent recovery budgets.
-  await nav.getByRole('button', { name: /全局图/ }).click();
+  await nav.getByRole('button', { name: /全局/ }).click();
   await loseContext(global.locator('canvas'));
   await expect.poll(() => globalCanvas!.evaluate(node => node.isConnected)).toBe(false);
   await expect(global.locator('.graph-render')).toBeVisible();
   await expectHealthy(global.locator('canvas'));
-  await nav.getByRole('button', { name: /地理图/ }).click();
+  await nav.getByRole('button', { name: /世界/ }).click();
   await loseContext(page.locator('.globe-render canvas'));
   await expect.poll(() => globeCanvas!.evaluate(node => node.isConnected)).toBe(false);
   await expect(page.locator('.globe-render')).toBeVisible();

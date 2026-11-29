@@ -31,8 +31,8 @@ test('globe stays hidden until the full coastline has rendered', async ({ page }
   });
   try {
     await page.goto('/');
-    await page.getByRole('navigation').getByRole('button', { name: /地理图/ }).click();
-    await expect(page.getByText('正在准备完整地理图…', { exact: true })).toBeVisible();
+    await page.getByRole('navigation').getByRole('button', { name: /世界/ }).click();
+    await expect(page.getByText('正在准备完整世界视图…', { exact: true })).toBeVisible();
     await expect(page.locator('.globe-render')).toBeHidden();
     await expect.poll(() => page.evaluate(() => (window as any).__landDrawCounts.get(document.querySelector('.globe-render canvas')) ?? 0)).toBeGreaterThan(0);
     await page.getByRole('button', { name: '自动旋转' }).click();
@@ -52,7 +52,7 @@ test('a failed coastline request can retry without replacing the globe', async (
     return route.continue();
   });
   await page.goto('/');
-  await page.getByRole('navigation').getByRole('button', { name: /地理图/ }).click();
+  await page.getByRole('navigation').getByRole('button', { name: /世界/ }).click();
   const retry = page.getByRole('button', { name: '地理轮廓暂不可用，点击重试' });
   await expect(retry).toBeVisible();
   const canvas = await page.locator('.globe-render canvas').elementHandle();
@@ -75,14 +75,14 @@ test('leaving during coastline loading reuses CPU buffers when returning', async
   try {
     await page.goto('/');
     const nav = page.getByRole('navigation');
-    await nav.getByRole('button', { name: /地理图/ }).click();
-    await expect(page.getByText('正在准备完整地理图…', { exact: true })).toBeVisible();
+    await nav.getByRole('button', { name: /世界/ }).click();
+    await expect(page.getByText('正在准备完整世界视图…', { exact: true })).toBeVisible();
     const canvas = await page.locator('.globe-render canvas').elementHandle();
-    await nav.getByRole('button', { name: /全局图/ }).click();
+    await nav.getByRole('button', { name: /全局/ }).click();
     release();
     await page.waitForLoadState('networkidle');
     await expect(page.locator('.canvas-footer')).toContainText('3 节点');
-    await nav.getByRole('button', { name: /地理图/ }).click();
+    await nav.getByRole('button', { name: /世界/ }).click();
     await expect(page.locator('.globe-stage')).toBeVisible();
     await expect(page.locator('.globe-layer-status')).toHaveCount(0);
     expect(fetches).toBe(1);
@@ -102,7 +102,7 @@ test('hover preloads land, and completed globe is retained and paused between vi
   let fetches = 0;
   page.on('request', request => { if (request.resourceType() === 'fetch' && request.url().includes('globe-land.bin')) fetches++; });
   await page.goto('/');
-  const nav = page.getByRole('navigation'), earth = nav.getByRole('button', { name: /地理图/ });
+  const nav = page.getByRole('navigation'), earth = nav.getByRole('button', { name: /世界/ });
   await earth.hover();
   await expect.poll(() => fetches).toBe(1);
   await expect(page.locator('.globe-stage')).toHaveCount(0);
@@ -118,7 +118,7 @@ test('hover preloads land, and completed globe is retained and paused between vi
     }
   });
   for (let i = 0; i < 3; i++) {
-    await nav.getByRole('button', { name: /全局图/ }).click();
+    await nav.getByRole('button', { name: /全局/ }).click();
     await expect(page.locator('.canvas-footer')).toContainText('3 节点');
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const stopped = await page.evaluate(() => (window as any).__retainedDraws);

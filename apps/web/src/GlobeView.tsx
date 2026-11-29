@@ -93,5 +93,5 @@ export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, r
     pathsData={paths} pathPoints="coordinates" pathPointLat="lat" pathPointLng="lng" pathPointAlt={0.006}
     pathColor={() => '#7a9db8'} pathStroke={0.55} pathTransitionDuration={0}
     animateIn={false}
-  /></div>{!presented && <div className="globe-layer-status" role="status">{landError ? <button onClick={() => setAttempt(n => n + 1)}>地理轮廓暂不可用，点击重试</button> : '正在准备完整地理图…'}</div>}</div>;
+  /></div>{!presented && <div className="globe-layer-status" role="status">{landError ? <button onClick={() => setAttempt(n => n + 1)}>地理轮廓暂不可用，点击重试</button> : '正在准备完整世界视图…'}</div>}</div>;
 }

@@ -15,9 +15,9 @@ test('knowledge workspace: real data, search, unique global graph, globe and age
   await page.getByRole('textbox', { name: '搜索知识库' }).fill('知识文件');
   await page.locator('.search-results').getByRole('button').first().click();
   await expect(page.locator('.detail-scroll > h2')).toContainText('知识文件');
-  await page.getByRole('navigation', { name: '视图导航' }).getByRole('button', { name: /全局图/ }).click();
+  await page.getByRole('navigation', { name: '视图导航' }).getByRole('button', { name: /全局/ }).click();
   await expect(page.locator('.canvas-footer')).toContainText('3 节点');
-  await page.getByRole('navigation', { name: '视图导航' }).getByRole('button', { name: /地理图/ }).click();
+  await page.getByRole('navigation', { name: '视图导航' }).getByRole('button', { name: /世界/ }).click();
   await expect(page.locator('.canvas-footer')).toContainText('5 落点');
   await expect(page.locator('.canvas-wrap canvas:visible').first()).toBeVisible();
   await expect(page.getByText('三维视图暂不可用')).toHaveCount(0);

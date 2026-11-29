@@ -123,7 +123,7 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     linkOpacity={global ? 0.36 : 0.23} linkWidth={global ? 0.45 : 0.12}
     onNodeClick={onNodeClick}
   /></div>
-  {!presented && <div className="canvas-fallback" role="status">{global ? '正在准备完整全局图…' : '正在准备完整经典图…'}</div>}
+  {!presented && <div className="canvas-fallback" role="status">{global ? '正在准备完整全局视图…' : '正在准备完整图谱…'}</div>}
   {presented && !graph.nodes.length && <div className="canvas-fallback">{global ? '暂无全局关系' : '当前项目暂无知识对象'}</div>}
   </div>;
 }

@@ -64,7 +64,7 @@ test('classic and global reveal a fitted complete frame, with no later camera ju
   await observeFrames(page);
   await page.goto('/');
   for (const kind of ['classic', 'global']) {
-    if (kind === 'global') await page.getByRole('navigation').getByRole('button', { name: /全局图/ }).click();
+    if (kind === 'global') await page.getByRole('navigation').getByRole('button', { name: /全局/ }).click();
     await expect(stage(page, kind).locator('.graph-render')).toBeVisible();
     const first = await snapshot(page, kind);
     expect(first.first.draws).toBeGreaterThan(0);
@@ -103,19 +103,19 @@ test('all three scenes are reused, hidden graphs pause, and navigation preserves
   const globalCanvas = () => stage(page, 'global').locator('canvas').elementHandle();
   let global: Awaited<ReturnType<typeof globalCanvas>> | null = null;
   for (let round = 0; round < 3; round++) {
-    await nav.getByRole('button', { name: /全局图/ }).click();
+    await nav.getByRole('button', { name: /全局/ }).click();
     await expect(stage(page, 'global').locator('.graph-render')).toBeVisible();
     global ??= await globalCanvas();
     expect(await global!.evaluate(node => node === document.querySelector('.graph-stage[data-graph="global"] canvas'))).toBe(true);
     const stopped = await snapshot(page, 'classic');
     await page.waitForTimeout(180);
     expect((await snapshot(page, 'classic')).total).toBe(stopped.total);
-    await nav.getByRole('button', { name: /地理图/ }).click();
+    await nav.getByRole('button', { name: /世界/ }).click();
     await expect(page.locator('.globe-render')).toBeVisible();
     const stoppedGlobal = await snapshot(page, 'global');
     await page.waitForTimeout(180);
     expect((await snapshot(page, 'global')).total).toBe(stoppedGlobal.total);
-    await nav.getByRole('button', { name: /经典图/ }).click();
+    await nav.getByRole('button', { name: /图谱/ }).click();
     await expect(stage(page, 'classic').locator('.graph-render')).toBeVisible();
     expect(await classic!.evaluate(node => node === document.querySelector('.graph-stage[data-graph="classic"] canvas'))).toBe(true);
     expect((await snapshot(page, 'classic')).view).toEqual(explored.view);
@@ -141,7 +141,7 @@ test('project changes hide the previous graph, ignore abandoned responses, and h
     await page.locator('.project-list').getByRole('button', { name: new RegExp(knowledge.title) }).click();
     await expect(page.getByText('正在读取知识图谱…', { exact: true })).toBeVisible();
     await expect(stage(page, 'classic')).toBeHidden();
-    await page.getByRole('navigation').getByRole('button', { name: /全局图/ }).click();
+    await page.getByRole('navigation').getByRole('button', { name: /全局/ }).click();
     release();
     await expect(stage(page, 'global').locator('.graph-render')).toBeVisible();
     await expect(page.locator('.canvas-footer')).toContainText('3 节点');
@@ -194,7 +194,7 @@ for (const kind of ['classic', 'global']) {
   test(`${kind} node dragging stretches neighbors and release restores elastic motion`, async ({ page }) => {
     await observeFrames(page);
     await page.goto('/');
-    if (kind === 'global') await page.getByRole('navigation').getByRole('button', { name: /全局图/ }).click();
+    if (kind === 'global') await page.getByRole('navigation').getByRole('button', { name: /全局/ }).click();
     const render = stage(page, kind).locator('.graph-render'), canvas = render.locator('canvas');
     await expect(render).toBeVisible();
     const before = await snapshot(page, kind), box = (await canvas.boundingBox())!, p = before.projection;
