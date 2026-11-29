@@ -3,6 +3,7 @@ import { ArrowDownLeft, ArrowUpRight, BookOpen, Box, ChevronRight, CircleDot, Co
 import ReactMarkdown from 'react-markdown';
 import { kindLabels, type GeographicData, type GraphData, type KnowledgeEdge, type KnowledgeNode, type Project, type SearchHit } from '@relatlas/contracts';
 import { get, type Status } from './api';
+import { loadLand } from './land/load';
 
 const loadGraphView = () => import('./GraphView');
 const loadGlobeView = () => import('./GlobeView');
@@ -13,7 +14,7 @@ type ViewModules = {
 };
 function preloadView(view: View) {
   // Optional prefetch failures are reported by the active view's loader when opened.
-  void (view === 'geographic' ? loadGlobeView() : loadGraphView()).catch(() => {});
+  void (view === 'geographic' ? Promise.all([loadGlobeView(), loadLand()]) : loadGraphView()).catch(() => {});
 }
 type NoteDetail = { node: KnowledgeNode; markdown: string; edges: KnowledgeEdge[]; relatedNodes: KnowledgeNode[] };
 const viewInfo = {
@@ -46,6 +47,7 @@ export function App() {
   const [searchError, setSearchError] = useState('');
   const [connecting, setConnecting] = useState(false);
   const [fitKey, setFitKey] = useState(0);
+  const [geoFitKey, setGeoFitKey] = useState(0);
   const [rotating, setRotating] = useState(false);
   const [size, setSize] = useState({ width: 700, height: 580 });
   const viewport = useRef<HTMLDivElement>(null);
@@ -126,7 +128,7 @@ export function App() {
   const moduleFallback = <div className="canvas-fallback">{viewModuleError ? '三维引擎载入失败，请刷新页面重试。' : '正在载入三维引擎…'}</div>;
   let canvasContent: ReactNode;
   if (graphLoading) canvasContent = <div className="canvas-fallback">正在读取知识图谱…</div>;
-  else if (view === 'geographic' && geo) canvasContent = GlobeView ? <GlobeView data={geo} selectedId={selectedId} onSelect={select} {...size} fitKey={fitKey} rotating={rotating} /> : moduleFallback;
+  else if (view === 'geographic' && geo) canvasContent = GlobeView ? null : moduleFallback;
   else if (graph) canvasContent = GraphView ? <GraphView data={graph} selectedId={selectedId} onSelect={select} {...size} global={view === 'global'} fitKey={fitKey} rotating={rotating} /> : moduleFallback;
   else canvasContent = <div className="canvas-fallback"><FolderClosed /><h3>还没有项目</h3><p>添加带项目元数据的 Markdown 后，这里会显示经典图。</p></div>;
   const nodeById = new Map([...(graph?.nodes ?? []), ...(detail?.relatedNodes ?? [])].map(n => [n.id, n]));
@@ -159,9 +161,10 @@ export function App() {
       {error && <div className="error-banner" role="alert">{error}。请检查 Core 服务或 Vault 诊断。</div>}
       <div className="workbench">
         <section className="graph-panel" aria-label={info.title}>
-          <div className="panel-top"><div><CircleDot size={14} /><strong>{info.title}</strong><span className="live-label">LIVE</span></div><div className="canvas-tools"><button className={`icon-button ${rotating ? 'enabled' : ''}`} aria-label={rotating ? '暂停旋转' : '自动旋转'} onClick={() => setRotating(!rotating)}>{rotating ? <Pause size={14} /> : <Play size={14} />}</button><button className="icon-button" aria-label="适应视图" onClick={() => setFitKey(k => k + 1)}><Maximize2 size={15} /></button></div></div>
+          <div className="panel-top"><div><CircleDot size={14} /><strong>{info.title}</strong><span className="live-label">LIVE</span></div><div className="canvas-tools"><button className={`icon-button ${rotating ? 'enabled' : ''}`} aria-label={rotating ? '暂停旋转' : '自动旋转'} onClick={() => setRotating(!rotating)}>{rotating ? <Pause size={14} /> : <Play size={14} />}</button><button className="icon-button" aria-label="适应视图" onClick={() => view === 'geographic' ? setGeoFitKey(k => k + 1) : setFitKey(k => k + 1)}><Maximize2 size={15} /></button></div></div>
           <div className="canvas-wrap" ref={viewport}>
             <CanvasBoundary key={view}>{canvasContent}</CanvasBoundary>
+            {geo && GlobeView && <div className="globe-slot" style={{ display: view === 'geographic' ? 'block' : 'none' }}><CanvasBoundary><GlobeView data={geo} selectedId={selectedId} onSelect={select} {...size} fitKey={geoFitKey} rotating={rotating} active={view === 'geographic'} /></CanvasBoundary></div>}
             <div className="canvas-corner top-left"><span className="crosshair">+</span><span>{view === 'geographic' ? 'WGS84 · CITY PRECISION' : view === 'global' ? 'ONE SPACE · CONNECTED PROJECTS' : 'LOCAL KNOWLEDGE NETWORK'}</span></div>
             <div className="canvas-legend">{view === 'geographic' ? <><span><i className="legend-dot geo-dot" />实体地点</span><span><i className="legend-line" />关系投影</span></> : <><span><i className="legend-dot note-dot" />笔记</span><span><i className="legend-dot concept-dot" />概念</span><span><i className="legend-dot project-dot-legend" />项目</span><span><i className="legend-dashed" />候选关系</span></>}</div>
           </div>

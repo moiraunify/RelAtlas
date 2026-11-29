@@ -17,13 +17,19 @@ function surfacePath(start: GeoMarker, end: GeoMarker) {
   });
 }
 
-export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, rotating }: {
-  data: GeographicData; selectedId: string | null; onSelect: (id: string) => void; width: number; height: number; fitKey: number; rotating: boolean;
+export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, rotating, active = true }: {
+  data: GeographicData; selectedId: string | null; onSelect: (id: string) => void; width: number; height: number; fitKey: number; rotating: boolean; active?: boolean;
 }) {
   const ref = useRef<GlobeMethods>(undefined);
   const landObject = useRef<Group>(undefined);
   const mounted = useRef(true);
   const [landReady, setLandReady] = useState(false);
+  const [globeReady, setGlobeReady] = useState(false);
+  const [presented, setPresented] = useState(false);
+  const onGlobeReady = useCallback(() => {
+    ref.current?.pointOfView({ lat: 25, lng: 95, altitude: 2.15 }, 0);
+    setGlobeReady(true);
+  }, []);
   const createLand = useCallback((data: object) => (landObject.current = createLandObject(data, () => { if (mounted.current) setLandReady(true); })), []);
   useEffect(() => {
     mounted.current = true;
@@ -33,29 +39,45 @@ export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, r
   const [landError, setLandError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let active = true, frame = 0; setLandError(false);
+    let active = true; setLandError(false);
     void loadLand().then(asset => {
-      // Even a cached buffer waits for the base globe to get its first paint opportunity.
-      if (active) frame = requestAnimationFrame(() => {
-        // The layer stamps scene references on its datum; keep those off the CPU cache.
-        frame = requestAnimationFrame(() => { if (active) setLand([{ ...asset }]); });
-      });
+      // The layer stamps scene references on its datum; keep those off the CPU cache.
+      if (active) setLand([{ ...asset }]);
     }).catch(() => { if (active) setLandError(true); });
-    return () => { active = false; cancelAnimationFrame(frame); };
+    return () => { active = false; };
   }, [attempt]);
+  useEffect(() => {
+    if (!landReady || !globeReady || presented || !ref.current) return;
+    const scene = ref.current.scene(), previous = scene.onAfterRender;
+    let frame = 0;
+    // Only reveal after an actual render containing every coastline batch.
+    scene.onAfterRender = (...args) => {
+      previous.apply(scene, args);
+      scene.onAfterRender = previous;
+      frame = requestAnimationFrame(() => setPresented(true));
+    };
+    return () => { scene.onAfterRender = previous; cancelAnimationFrame(frame); };
+  }, [landReady, globeReady, presented]);
+  useEffect(() => {
+    const update = () => {
+      if (document.hidden || (!active && (presented || !landReady))) ref.current?.pauseAnimation();
+      else ref.current?.resumeAnimation();
+    };
+    update(); document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, [active, presented, globeReady, landReady]);
   const material = useMemo(() => new MeshPhongMaterial({ color: '#172331', transparent: true, opacity: 0.5, shininess: 8, depthWrite: false }), []);
   const paths = useMemo(() => data.paths.map(path => ({ id: path.id, coordinates: surfacePath(path.source, path.target) })), [data]);
   useEffect(() => () => material.dispose(), [material]);
   useEffect(() => {
-    const timer = setTimeout(() => { ref.current?.pointOfView({ lat: 25, lng: 95, altitude: 2.15 }, 0); }, 100);
-    return () => clearTimeout(timer);
-  }, [fitKey]);
+    if (globeReady) ref.current?.pointOfView({ lat: 25, lng: 95, altitude: 2.15 }, 0);
+  }, [fitKey, globeReady]);
   useEffect(() => {
     const controls = ref.current?.controls();
     if (controls) { controls.autoRotate = rotating; controls.autoRotateSpeed = 0.3; }
   }, [rotating]);
   const labels = useMemo(() => data.markers.filter((m, i, all) => all.findIndex(p => p.placeId === m.placeId) === i), [data]);
-  return <div className="globe-stage" style={{ width, height }}><Globe ref={ref} width={width} height={height} backgroundColor="#0a0e16" globeMaterial={material}
+  return <div className="globe-stage" aria-busy={!presented} style={{ width, height }}><div className="globe-render" style={{ visibility: presented ? 'visible' : 'hidden' }}><Globe ref={ref} width={width} height={height} backgroundColor="#0a0e16" globeMaterial={material} onGlobeReady={onGlobeReady}
     showAtmosphere atmosphereColor="#607d9b" atmosphereAltitude={0.12} showGraticules
     customLayerData={land} customThreeObject={createLand} customThreeObjectUpdate={updateLandObject}
     pointsData={data.markers} pointLat="lat" pointLng="lng" pointAltitude={0.009} pointRadius={0.38}
@@ -66,5 +88,5 @@ export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, r
     pathsData={paths} pathPoints="coordinates" pathPointLat="lat" pathPointLng="lng" pathPointAlt={0.006}
     pathColor={() => '#7a9db8'} pathStroke={0.55} pathTransitionDuration={0}
     animateIn={false}
-  />{!landReady && <div className="globe-layer-status" role="status">{landError ? <button onClick={() => setAttempt(n => n + 1)}>地理轮廓暂不可用，点击重试</button> : '正在补全地理轮廓…'}</div>}</div>;
+  /></div>{!presented && <div className="globe-layer-status" role="status">{landError ? <button onClick={() => setAttempt(n => n + 1)}>地理轮廓暂不可用，点击重试</button> : '正在准备完整地理图…'}</div>}</div>;
 }

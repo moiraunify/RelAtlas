@@ -13,9 +13,8 @@ function geometry(data: GeometryData) {
 // Cached input consists only of immutable typed buffers, never scene objects or materials.
 export function createLandObject(data: object, onReady?: () => void) {
   const asset = data as LandData, root = new Group();
-  const surfaces: Mesh[] = [], strokes: LineSegments[] = [];
   const surfaceRadius = { value: 100 / 0.999 };
-  let altitude = -0.001;
+  const altitude = 0.001;
   const appendPolygon = (polygon: LandData['polygons'][number]) => {
     const side = new MeshBasicMaterial({ color: '#000000', side: DoubleSide, transparent: true, opacity: 0, depthWrite: true });
     // Same underground clipping as three-globe's polygon side material (MIT; see THIRD_PARTY.md).
@@ -31,14 +30,8 @@ export function createLandObject(data: object, onReady?: () => void) {
     const stroke = new LineSegments(geometry(polygon.stroke), new LineBasicMaterial({ color: '#536c83' }));
     const group = new Group(); group.add(mesh, stroke); root.add(group);
     mesh.scale.setScalar(1 + altitude); stroke.scale.setScalar(1 + altitude + 1e-4);
-    surfaces.push(mesh); strokes.push(stroke);
   };
-  const scale = (nextAltitude: number) => {
-    altitude = nextAltitude;
-    for (const surface of surfaces) surface.scale.setScalar(1 + altitude);
-    for (const stroke of strokes) stroke.scale.setScalar(1 + altitude + 1e-4);
-    surfaceRadius.value = 100 / (1 + altitude);
-  };
+  surfaceRadius.value = 100 / (1 + altitude);
   // Spread buffer/material creation and the matching GPU uploads across frames.
   let nextPolygon = 0, buildFrame = 0;
   const appendBatch = () => {
@@ -48,17 +41,8 @@ export function createLandObject(data: object, onReady?: () => void) {
     else onReady?.();
   };
   appendBatch();
-  // Preserve the original polygon layer's one-second Quadratic.InOut altitude entrance.
-  scale(-0.001);
-  let start: number | undefined, frame: number;
-  const animate = (now: number) => {
-    start ??= now;
-    const t = Math.min(1, (now - start) / 1000), eased = t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
-    scale(-0.001 + 0.002 * eased);
-    if (t < 1) frame = requestAnimationFrame(animate);
-  };
-  frame = requestAnimationFrame(animate);
-  root.userData.stopLandAnimation = () => { cancelAnimationFrame(frame); cancelAnimationFrame(buildFrame); };
+  // Start at final altitude: reveal the completed globe without coastline growth.
+  root.userData.stopLandAnimation = () => { cancelAnimationFrame(buildFrame); };
   root.addEventListener('removed', root.userData.stopLandAnimation);
   return root;
 }
