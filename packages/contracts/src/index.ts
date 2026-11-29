@@ -4,6 +4,8 @@ export const nodeKinds = ['project', 'note', 'source', 'concept', 'person', 'org
 export const nodeKindSchema = z.enum(nodeKinds);
 export type NodeKind = z.infer<typeof nodeKindSchema>;
 
+export const vaultSchemaVersion = 1;
+
 export const relationSchema = z.object({
   target: z.string().min(1),
   type: z.enum(['related_to', 'supports', 'part_of', 'located_in', 'collaborates_with']),
@@ -12,6 +14,8 @@ export const relationSchema = z.object({
 });
 
 export const metadataSchema = z.object({
+  // Existing files without a marker are v1; unknown versions are not interpreted.
+  relatlas_schema: z.literal(vaultSchemaVersion).default(vaultSchemaVersion),
   relatlas_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/),
   title: z.string().min(1),
   type: nodeKindSchema.default('note'),

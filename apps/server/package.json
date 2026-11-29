@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": { "dev": "tsx watch src/index.ts", "start": "tsx src/index.ts" },
   "dependencies": {
-    "@relatlas/contracts": "0.1.0", "@relatlas/core": "0.1.0",
+    "@relatlas/contracts": "0.1.0", "@relatlas/core": "0.1.0", "@relatlas/storage": "0.1.0",
     "@fastify/static": "^11.0.0", "chokidar": "^4.0.3", "dotenv": "^18.0.10", "fastify": "^5.12.8"
   }
 }

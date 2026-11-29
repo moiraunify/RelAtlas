@@ -12,6 +12,7 @@
   },
   "scripts": {
     "vault:init": "node scripts/init-vault.mjs",
+    "index:rebuild": "tsx apps/server/src/rebuild-index.ts",
     "predev": "npm run vault:init",
     "dev": "node --import tsx scripts/dev.mjs",
     "typecheck": "tsc --noEmit",

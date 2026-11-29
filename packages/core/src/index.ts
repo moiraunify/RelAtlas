@@ -6,10 +6,13 @@ import remarkParse from 'remark-parse';
 import { visit } from 'unist-util-visit';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
-  metadataSchema, draftInputSchema,
+  metadataSchema, draftInputSchema, vaultSchemaVersion,
   type Diagnostic, type DraftInput, type GeographicData, type GraphData,
   type KnowledgeNode, type KnowledgeEdge, type Project, type SearchHit,
 } from '@relatlas/contracts';
+import { indexProjectionVersion, type IndexPersistence } from './persistence';
+
+export { indexProjectionVersion, type IndexPersistence, type IndexSnapshot, type IndexStorageStatus } from './persistence';
 
 type ParsedNote = { node: KnowledgeNode; markdown: string; links: string[]; relations: ReturnType<typeof metadataSchema.parse>['relations'] };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -66,13 +69,15 @@ export class KnowledgeStore {
   private diagnostics: Diagnostic[] = [];
   private revision = '';
   private reloadQueue: Promise<void> = Promise.resolve();
-  constructor(public readonly vaultPath: string) {}
+  constructor(public readonly vaultPath: string, private readonly index?: IndexPersistence) {}
 
   reload(): Promise<void> {
     const operation = this.reloadQueue.then(() => this.rebuild());
     this.reloadQueue = operation.catch(() => {});
     return operation;
   }
+
+  whenIdle(): Promise<void> { return this.reloadQueue; }
 
   private async rebuild() {
     const next = new Map<string, ParsedNote>();
@@ -135,17 +140,28 @@ export class KnowledgeStore {
         add({ source: node.id, target: relation.target, type: relation.type, status: relation.status, reason: relation.reason, evidenceIds: [node.id] });
       }
     }
-    // Swap the entire snapshot only after successful rebuilding.
+    const nextEdges = [...edges.values()];
+    // Paths, resolved relationships and diagnostics also affect observable state,
+    // even when a rename leaves all content hashes unchanged.
+    const revision = hash(JSON.stringify({
+      projectionVersion: indexProjectionVersion,
+      notes: [...next.values()].map(n => [n.node.id, n.node.filePath, n.node.revision]).sort((a, b) => a[0].localeCompare(b[0])),
+      edges: [...nextEdges].sort((a, b) => a.id.localeCompare(b.id)),
+      diagnostics: [...diagnostics].sort((a, b) => a.filePath.localeCompare(b.filePath) || a.message.localeCompare(b.message)),
+    }));
+    // Commit SQL before publishing the next in-memory view.
+    this.index?.replace({ notes: [...next.values()], edges: nextEdges, diagnostics, revision });
     this.notes = next;
-    this.edges = [...edges.values()];
+    this.edges = nextEdges;
     this.diagnostics = diagnostics;
-    this.revision = hash([...next.values()].map(n => `${n.node.id}:${n.node.revision}`).sort().join('|'));
+    this.revision = revision;
   }
 
   status() {
     return { revision: this.revision, nodeCount: this.notes.size, edgeCount: this.edges.length,
       projectCount: this.projects().length, diagnostics: this.diagnostics,
-      demo: [...this.notes.values()].some(n => n.node.demo) };
+      demo: [...this.notes.values()].some(n => n.node.demo),
+      index: this.index?.status() ?? { engine: 'memory' as const } };
   }
 
   projects(): Project[] {
@@ -235,7 +251,7 @@ export class KnowledgeStore {
     }
     const id = `draft-${randomUUID()}`;
     const filePath = path.join(directory, `${id}.md`);
-    const meta = stringifyYaml({ relatlas_id: id, title: data.title, type: 'note', projects: data.projectIds, tags: ['AI草稿'] });
+    const meta = stringifyYaml({ relatlas_schema: vaultSchemaVersion, relatlas_id: id, title: data.title, type: 'note', projects: data.projectIds, tags: ['AI草稿'] });
     await writeFile(filePath, `---\n${meta}---\n\n${data.markdown}\n`, { encoding: 'utf8', flag: 'wx' });
     await this.reload();
     return this.read(id);
