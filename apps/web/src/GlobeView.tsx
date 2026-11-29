@@ -5,6 +5,7 @@ import type { GeographicData, GeoMarker } from '@relatlas/contracts';
 import { loadLand } from './land/load';
 import { createLandObject, stopLandObject, updateLandObject } from './land/scene';
 import type { LandData } from './land/format';
+import { releaseDetachedRenderer } from './graphics/resources';
 
 const noLand: LandData[] = [];
 function surfacePath(start: GeoMarker, end: GeoMarker) {
@@ -23,6 +24,10 @@ export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, r
   const ref = useRef<GlobeMethods>(undefined);
   const landObject = useRef<Group>(undefined);
   const mounted = useRef(true);
+  useEffect(() => {
+    const renderer = ref.current?.renderer();
+    return () => { if (renderer) releaseDetachedRenderer(renderer); };
+  }, []);
   const [landReady, setLandReady] = useState(false);
   const [globeReady, setGlobeReady] = useState(false);
   const [presented, setPresented] = useState(false);

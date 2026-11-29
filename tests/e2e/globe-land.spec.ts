@@ -34,7 +34,7 @@ test('globe stays hidden until the full coastline has rendered', async ({ page }
     await page.getByRole('navigation').getByRole('button', { name: /地理图/ }).click();
     await expect(page.getByText('正在准备完整地理图…', { exact: true })).toBeVisible();
     await expect(page.locator('.globe-render')).toBeHidden();
-    await expect.poll(() => page.evaluate(() => (window as any).__landDrawCounts.get(document.querySelector('.canvas-wrap canvas')) ?? 0)).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => (window as any).__landDrawCounts.get(document.querySelector('.globe-render canvas')) ?? 0)).toBeGreaterThan(0);
     await page.getByRole('button', { name: '自动旋转' }).click();
     await page.getByRole('button', { name: '暂停旋转' }).click();
     release();
@@ -55,14 +55,14 @@ test('a failed coastline request can retry without replacing the globe', async (
   await page.getByRole('navigation').getByRole('button', { name: /地理图/ }).click();
   const retry = page.getByRole('button', { name: '地理轮廓暂不可用，点击重试' });
   await expect(retry).toBeVisible();
-  const canvas = await page.locator('.canvas-wrap canvas').elementHandle();
+  const canvas = await page.locator('.globe-render canvas').elementHandle();
   await expect(page.locator('.globe-render')).toBeHidden();
   failing = false;
   await retry.click();
   await expect(page.locator('.globe-layer-status')).toHaveCount(0);
   expect(fetches).toBeGreaterThanOrEqual(2);
   await expect(page.locator('.globe-render')).toBeVisible();
-  expect(await canvas!.evaluate(node => node === document.querySelector('.canvas-wrap canvas'))).toBe(true);
+  expect(await canvas!.evaluate(node => node === document.querySelector('.globe-render canvas'))).toBe(true);
 });
 
 test('leaving during coastline loading reuses CPU buffers when returning', async ({ page }) => {

@@ -1,9 +1,10 @@
-import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDownLeft, ArrowUpRight, BookOpen, Box, ChevronRight, CircleDot, Code2, Compass, FileText, FolderClosed, Globe2, Maximize2, Network, Pause, Play, Search, Sparkles, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { kindLabels, type GeographicData, type GraphData, type KnowledgeEdge, type KnowledgeNode, type Project, type SearchHit } from '@relatlas/contracts';
 import { get, type Status } from './api';
 import { loadLand } from './land/load';
+import { CanvasBoundary } from './CanvasBoundary';
 
 const loadGraphView = () => import('./GraphView');
 const loadGlobeView = () => import('./GlobeView');
@@ -23,18 +24,15 @@ const viewInfo = {
   geographic: { title: '地理图', subtitle: 'GEOGRAPHIC RELATIONS', icon: Globe2, description: '让人物、组织与地点的关系落在地球上。' },
 };
 
-class CanvasBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? <div className="canvas-fallback"><Globe2 size={38} /><h3>三维视图暂不可用</h3><p>请启用浏览器硬件加速或使用支持 WebGL 的浏览器。<br />搜索与右侧知识阅读仍然可用。</p></div> : this.props.children; }
-}
-
 export function App() {
   const [view, setView] = useState<View>('classic');
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState('relatlas');
   const [status, setStatus] = useState<Status | null>(null);
-  const [graph, setGraph] = useState<GraphData | null>(null);
+  // Keep one classic scene (the most recent project) and one global scene.
+  const [classicGraph, setClassicGraph] = useState<{ projectId: string; data: GraphData } | null>(null);
+  const [globalGraph, setGlobalGraph] = useState<GraphData | null>(null);
+  const loadedRevisions = useRef(new Map<string, string>());
   const [geo, setGeo] = useState<GeographicData | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>('welcome');
   const [detail, setDetail] = useState<NoteDetail | null>(null);
@@ -46,13 +44,14 @@ export function App() {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searchError, setSearchError] = useState('');
   const [connecting, setConnecting] = useState(false);
-  const [fitKey, setFitKey] = useState(0);
+  const [graphFitKeys, setGraphFitKeys] = useState({ classic: 0, global: 0 });
   const [geoFitKey, setGeoFitKey] = useState(0);
   const [rotating, setRotating] = useState(false);
   const [size, setSize] = useState({ width: 700, height: 580 });
   const viewport = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const revision = status?.revision;
+  const graph = view === 'global' ? globalGraph : view === 'classic' && classicGraph?.projectId === projectId ? classicGraph.data : null;
 
   // Resolve the module alongside its data before mounting the imperative renderer.
   // Suspense retries can otherwise leave scene work from an abandoned render running.
@@ -83,11 +82,20 @@ export function App() {
 
   useEffect(() => {
     if (!revision) return;
-    const controller = new AbortController(); setGraphLoading(true);
+    const controller = new AbortController();
     const route = view === 'global' ? '/graphs/global' : view === 'classic' ? `/graphs/classic?projectId=${encodeURIComponent(projectId)}` : '/graphs/geographic';
-    if (view === 'classic' && !projectId) { setGraph(null); setGraphLoading(false); return; }
+    if (view === 'classic' && !projectId) { setGraphLoading(false); return; }
+    if (loadedRevisions.current.get(route) === revision) { setGraphLoading(false); return; }
+    setGraphLoading(true);
     void get<GraphData | GeographicData>(route, controller.signal).then(data => {
-      if (view === 'geographic') setGeo(data as GeographicData); else setGraph(data as GraphData);
+      if (controller.signal.aborted) return;
+      if (view === 'geographic') setGeo(current => current && sameGeography(current, data as GeographicData) ? current : data as GeographicData);
+      else if (view === 'global') setGlobalGraph(current => current && sameGraph(current, data as GraphData) ? current : data as GraphData);
+      else {
+        setClassicGraph(current => ({ projectId, data: current?.projectId === projectId && sameGraph(current.data, data as GraphData) ? current.data : data as GraphData }));
+        for (const key of loadedRevisions.current.keys()) if (key.startsWith('/graphs/classic?')) loadedRevisions.current.delete(key);
+      }
+      loadedRevisions.current.set(route, data.revision);
       setError('');
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setGraphLoading(false); });
     return () => controller.abort();
@@ -127,18 +135,23 @@ export function App() {
   const { GraphView, GlobeView } = viewModules;
   const moduleFallback = <div className="canvas-fallback">{viewModuleError ? '三维引擎载入失败，请刷新页面重试。' : '正在载入三维引擎…'}</div>;
   let canvasContent: ReactNode;
-  if (graphLoading) canvasContent = <div className="canvas-fallback">正在读取知识图谱…</div>;
+  if (graphLoading && !(view === 'geographic' ? geo : graph)) canvasContent = <div className="canvas-fallback">正在读取知识图谱…</div>;
   else if (view === 'geographic' && geo) canvasContent = GlobeView ? null : moduleFallback;
-  else if (graph) canvasContent = GraphView ? <GraphView data={graph} selectedId={selectedId} onSelect={select} {...size} global={view === 'global'} fitKey={fitKey} rotating={rotating} /> : moduleFallback;
+  else if (graph) canvasContent = GraphView ? null : moduleFallback;
   else canvasContent = <div className="canvas-fallback"><FolderClosed /><h3>还没有项目</h3><p>添加带项目元数据的 Markdown 后，这里会显示经典图。</p></div>;
   const nodeById = new Map([...(graph?.nodes ?? []), ...(detail?.relatedNodes ?? [])].map(n => [n.id, n]));
   const visibleNodes = view === 'geographic' ? geo?.markers.length ?? 0 : graph?.nodes.length ?? 0;
   const visibleEdges = view === 'geographic' ? geo?.paths.length ?? 0 : graph?.edges.length ?? 0;
+  function openProject(id: string, selected: string) {
+    preloadView('classic');
+    if (view !== 'classic' || projectId !== id) setGraphLoading(true);
+    setProjectId(id); setView('classic'); setSelectedId(selected);
+  }
   function switchView(next: View) {
     preloadView(next);
     // A prefetched module can resolve before the request effect; do not mount it with stale data.
     if (next !== view) setGraphLoading(true);
-    setView(next); setSelectedId(null); setFitKey(k => k + 1);
+    setView(next); setSelectedId(null);
   }
 
   return <div className="app-shell">
@@ -151,19 +164,21 @@ export function App() {
         return <button key={key} className={`nav-item ${view === key ? 'active' : ''}`} onPointerEnter={() => preloadView(key)} onFocus={() => preloadView(key)} onClick={() => switchView(key)}><Icon size={17} />{viewInfo[key].title}{key === 'global' ? <span className="nav-tag">唯一</span> : key === 'geographic' ? <span className="nav-tag">EARTH</span> : null}</button>;
       })}</nav>
       <div className="nav-label projects-label">项目 <span>{projects.length.toString().padStart(2, '0')}</span></div>
-      <div className="project-list">{projects.map((project, i) => <button key={project.id} className={`project-item ${view === 'classic' && project.id === projectId ? 'chosen' : ''}`} onClick={() => { setProjectId(project.id); setView('classic'); setSelectedId(project.id); }}><span className={`project-dot dot-${i % 3}`} /><span>{project.title}</span><span className="project-count">{project.nodeCount}</span></button>)}</div>
+      <div className="project-list">{projects.map((project, i) => <button key={project.id} className={`project-item ${view === 'classic' && project.id === projectId ? 'chosen' : ''}`} onClick={() => openProject(project.id, project.id)}><span className={`project-dot dot-${i % 3}`} /><span>{project.title}</span><span className="project-count">{project.nodeCount}</span></button>)}</div>
       <div className="sidebar-bottom"><div className="local-note"><span className="status-dot" /><span>本地 Vault</span><span className="local-label">FILE FIRST</span></div><p>知识属于你。<br />连接由你决定。</p><button className="agent-button" onClick={() => setConnecting(true)}><Code2 size={16} />接入 Agent<ArrowUpRight size={14} /></button></div>
     </aside>
 
     <main className="main">
-      <header className="topbar"><div className="breadcrumb">Personal Space<ChevronRight size={13} /><strong>{view === 'classic' ? currentProject?.title || '项目' : info.title}</strong></div><div className="search-container"><Search size={15} /><input ref={input} aria-label="搜索知识库" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索你的知识" /><kbd>Ctrl K</kbd>{search && <button className="icon-button" aria-label="清空搜索" onClick={() => setSearch('')}><X size={13} /></button>}{search.trim() && <div className="search-results"><div className="search-caption">全文检索 · {hits.length} 条结果</div>{searchError ? <p>{searchError}</p> : hits.length ? hits.map(hit => <button key={hit.node.id} onClick={() => { if (hit.node.kind === 'project') setProjectId(hit.node.id); else if (hit.node.projectIds[0]) setProjectId(hit.node.projectIds[0]); setView('classic'); setSelectedId(hit.node.id); setSearch(''); }}><FileText size={15} /><span><strong>{hit.node.title}</strong><small>{hit.node.summary || hit.node.filePath}</small></span><span className="result-kind">{kindLabels[hit.node.kind]}</span></button>) : <p>没有匹配的知识。试试“知识”或“地理”。</p>}</div>}</div><div className="service-status"><span className={`status-dot ${error ? 'offline' : ''}`} />{status ? 'Core 已连接' : '连接中'}</div></header>
+      <header className="topbar"><div className="breadcrumb">Personal Space<ChevronRight size={13} /><strong>{view === 'classic' ? currentProject?.title || '项目' : info.title}</strong></div><div className="search-container"><Search size={15} /><input ref={input} aria-label="搜索知识库" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索你的知识" /><kbd>Ctrl K</kbd>{search && <button className="icon-button" aria-label="清空搜索" onClick={() => setSearch('')}><X size={13} /></button>}{search.trim() && <div className="search-results"><div className="search-caption">全文检索 · {hits.length} 条结果</div>{searchError ? <p>{searchError}</p> : hits.length ? hits.map(hit => <button key={hit.node.id} onClick={() => { openProject(hit.node.kind === 'project' ? hit.node.id : hit.node.projectIds[0] || projectId, hit.node.id); setSearch(''); }}><FileText size={15} /><span><strong>{hit.node.title}</strong><small>{hit.node.summary || hit.node.filePath}</small></span><span className="result-kind">{kindLabels[hit.node.kind]}</span></button>) : <p>没有匹配的知识。试试“知识”或“地理”。</p>}</div>}</div><div className="service-status"><span className={`status-dot ${error ? 'offline' : ''}`} />{status ? 'Core 已连接' : '连接中'}</div></header>
       <section className="page-heading"><div><div className="eyebrow">{info.subtitle}</div><h1>{view === 'classic' ? currentProject?.title || '项目知识' : info.title}<span>{view === 'classic' ? ' / 经典图' : ''}</span></h1><p>{info.description}</p></div><div className="heading-meta"><span className="outline-tag">{view === 'global' ? 'PROJECT LEVEL' : view === 'geographic' ? 'GEOGRAPHIC' : 'KNOWLEDGE GRAPH'}</span><span className="heading-revision">{revision ? `REV ${revision.slice(0, 7).toUpperCase()}` : '等待索引'}</span></div></section>
       {error && <div className="error-banner" role="alert">{error}。请检查 Core 服务或 Vault 诊断。</div>}
       <div className="workbench">
         <section className="graph-panel" aria-label={info.title}>
-          <div className="panel-top"><div><CircleDot size={14} /><strong>{info.title}</strong><span className="live-label">LIVE</span></div><div className="canvas-tools"><button className={`icon-button ${rotating ? 'enabled' : ''}`} aria-label={rotating ? '暂停旋转' : '自动旋转'} onClick={() => setRotating(!rotating)}>{rotating ? <Pause size={14} /> : <Play size={14} />}</button><button className="icon-button" aria-label="适应视图" onClick={() => view === 'geographic' ? setGeoFitKey(k => k + 1) : setFitKey(k => k + 1)}><Maximize2 size={15} /></button></div></div>
+          <div className="panel-top"><div><CircleDot size={14} /><strong>{info.title}</strong><span className="live-label">LIVE</span></div><div className="canvas-tools"><button className={`icon-button ${rotating ? 'enabled' : ''}`} aria-label={rotating ? '暂停旋转' : '自动旋转'} onClick={() => setRotating(!rotating)}>{rotating ? <Pause size={14} /> : <Play size={14} />}</button><button className="icon-button" aria-label="适应视图" onClick={() => view === 'geographic' ? setGeoFitKey(k => k + 1) : setGraphFitKeys(keys => ({ ...keys, [view]: keys[view] + 1 }))}><Maximize2 size={15} /></button></div></div>
           <div className="canvas-wrap" ref={viewport}>
             <CanvasBoundary key={view}>{canvasContent}</CanvasBoundary>
+            {GraphView && classicGraph && <div className="graph-slot" data-view="classic" style={{ display: view === 'classic' && classicGraph.projectId === projectId ? 'block' : 'none' }}><CanvasBoundary><GraphView data={classicGraph.data} selectedId={selectedId} onSelect={select} {...size} global={false} fitKey={graphFitKeys.classic} rotating={rotating} active={view === 'classic' && classicGraph.projectId === projectId} /></CanvasBoundary></div>}
+            {GraphView && globalGraph && <div className="graph-slot" data-view="global" style={{ display: view === 'global' ? 'block' : 'none' }}><CanvasBoundary><GraphView data={globalGraph} selectedId={selectedId} onSelect={select} {...size} global={true} fitKey={graphFitKeys.global} rotating={rotating} active={view === 'global'} /></CanvasBoundary></div>}
             {geo && GlobeView && <div className="globe-slot" style={{ display: view === 'geographic' ? 'block' : 'none' }}><CanvasBoundary><GlobeView data={geo} selectedId={selectedId} onSelect={select} {...size} fitKey={geoFitKey} rotating={rotating} active={view === 'geographic'} /></CanvasBoundary></div>}
             <div className="canvas-corner top-left"><span className="crosshair">+</span><span>{view === 'geographic' ? 'WGS84 · CITY PRECISION' : view === 'global' ? 'ONE SPACE · CONNECTED PROJECTS' : 'LOCAL KNOWLEDGE NETWORK'}</span></div>
             <div className="canvas-legend">{view === 'geographic' ? <><span><i className="legend-dot geo-dot" />实体地点</span><span><i className="legend-line" />关系投影</span></> : <><span><i className="legend-dot note-dot" />笔记</span><span><i className="legend-dot concept-dot" />概念</span><span><i className="legend-dot project-dot-legend" />项目</span><span><i className="legend-dashed" />候选关系</span></>}</div>
@@ -171,7 +186,7 @@ export function App() {
           <div className="canvas-footer"><span><Compass size={13} />拖动旋转 · 滚轮缩放 · 点击探索</span><span>{visibleNodes} {view === 'geographic' ? '落点' : '节点'}<i />{visibleEdges} 连接</span></div>
         </section>
 
-        <aside className="detail-panel" aria-label="知识详情"><div className="panel-top"><div><BookOpen size={14} /><strong>知识详情</strong></div>{detail && <button className="icon-button" aria-label="关闭详情" onClick={() => setSelectedId(null)}><X size={14} /></button>}</div>{detail ? <div className="detail-scroll"><div className="detail-type"><span>{kindLabels[detail.node.kind]}</span>{detail.node.demo && <span className="demo-tag">示例</span>}</div><h2>{detail.node.title}</h2><p className="detail-summary">{detail.node.summary}</p><div className="detail-properties"><span>来源文件</span><code>{detail.node.filePath}</code><span>稳定身份</span><code>{detail.node.id}</code><span>内容版本</span><code>{detail.node.revision.slice(0, 12)}</code></div>{detail.node.kind === 'project' && <button className="enter-project" onClick={() => { setProjectId(detail.node.id); setView('classic'); }}><Network size={14} />进入项目经典图<ArrowUpRight size={14} /></button>}<div className="section-label">正文 <span>MARKDOWN</span></div><div className="markdown"><ReactMarkdown skipHtml components={{ a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> }}>{detail.markdown}</ReactMarkdown></div><div className="section-label">关系与依据 <span>{detail.edges.length}</span></div><div className="relations">{detail.edges.filter(e => e.type !== 'member_of').map(edge => {
+        <aside className="detail-panel" aria-label="知识详情"><div className="panel-top"><div><BookOpen size={14} /><strong>知识详情</strong></div>{detail && <button className="icon-button" aria-label="关闭详情" onClick={() => setSelectedId(null)}><X size={14} /></button>}</div>{detail ? <div className="detail-scroll"><div className="detail-type"><span>{kindLabels[detail.node.kind]}</span>{detail.node.demo && <span className="demo-tag">示例</span>}</div><h2>{detail.node.title}</h2><p className="detail-summary">{detail.node.summary}</p><div className="detail-properties"><span>来源文件</span><code>{detail.node.filePath}</code><span>稳定身份</span><code>{detail.node.id}</code><span>内容版本</span><code>{detail.node.revision.slice(0, 12)}</code></div>{detail.node.kind === 'project' && <button className="enter-project" onClick={() => openProject(detail.node.id, detail.node.id)}><Network size={14} />进入项目经典图<ArrowUpRight size={14} /></button>}<div className="section-label">正文 <span>MARKDOWN</span></div><div className="markdown"><ReactMarkdown skipHtml components={{ a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> }}>{detail.markdown}</ReactMarkdown></div><div className="section-label">关系与依据 <span>{detail.edges.length}</span></div><div className="relations">{detail.edges.filter(e => e.type !== 'member_of').map(edge => {
           const other = edge.source === detail.node.id ? edge.target : edge.source;
           const title = nodeById.get(other)?.title ?? projects.find(p => p.id === other)?.title ?? other;
           return <button key={edge.id} onClick={() => select(other)}><span className="relation-title">{edge.source === detail.node.id ? <ArrowUpRight size={13} /> : <ArrowDownLeft size={13} />}{title}<span className={`relation-state ${edge.status === 'suggested' ? 'suggested' : ''}`}>{edge.status === 'suggested' ? '待确认' : edge.status === 'derived' ? '聚合' : '已有'}</span></span><small>{edge.reason}</small></button>;
@@ -183,4 +198,12 @@ export function App() {
     </main>
     {connecting && <div className="modal-backdrop" onClick={() => setConnecting(false)}><section className="connect-modal" role="dialog" aria-modal="true" aria-labelledby="connect-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><span className="eyebrow">HARNESS INDEPENDENT</span><button className="icon-button" aria-label="关闭接入说明" onClick={() => setConnecting(false)}><X size={18} /></button></div><h2 id="connect-title">把 Agent 连接到你的知识</h2><p>HTTP、MCP 与 CLI 访问同一个 Core。当前支持检索、读图、阅读与创建草稿。</p><h3>HTTP API</h3><pre>GET http://127.0.0.1:4310/api/v1/projects{'\n'}GET http://127.0.0.1:4310/api/v1/search?q=知识</pre><h3>MCP · stdio</h3><pre>{JSON.stringify({ mcpServers: { relatlas: { command: 'node', args: ['--import', 'tsx', 'packages/mcp/src/index.ts'], cwd: '你的工程绝对路径', env: { RELATLAS_API_URL: 'http://127.0.0.1:4310' } } } }, null, 2)}</pre><h3>CLI · 在工程根目录运行</h3><pre>npm run cli -- search 知识{'\n'}npm run cli -- global</pre><p className="modal-footnote">请先启动 Core，并将 MCP 配置中的 cwd 替换为实际工程目录。草稿写入 AI outputs/；原文覆盖、批量整理与原生模型运行器后续扩展。自定义端口后请同步调整连接地址。</p></section></div>}
   </div>;
+}
+
+// Global revision changes do not imply that every projection changed.
+function sameGraph(a: GraphData, b: GraphData) {
+  return JSON.stringify([a.nodes, a.edges]) === JSON.stringify([b.nodes, b.edges]);
+}
+function sameGeography(a: GeographicData, b: GeographicData) {
+  return JSON.stringify([a.markers, a.paths]) === JSON.stringify([b.markers, b.paths]);
 }
