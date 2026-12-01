@@ -1,6 +1,6 @@
 # TODO：UI 设计
 
-> 更新日期：2026-11-29  
+> 更新日期：2026-12-01
 > 当前阶段：网页 UI 与功能验证  
 > 最终产品形态：桌面客户端  
 > 关联：[后端架构与功能](TODO-后端架构与功能.md) · [图形与性能](TODO-图形与性能.md) · [总体设计](RelAtlas-项目设计.md)
@@ -130,6 +130,8 @@
 
 实现：[useSidebarResize.ts](../apps/web/src/useSidebarResize.ts)、[App.tsx](../apps/web/src/App.tsx)、[styles.css](../apps/web/src/styles.css)。浏览器流程：[sidebar-resize.spec.ts](../tests/e2e/sidebar-resize.spec.ts)。此改动在项目创建功能提交 `593a061` 推送后单独实施。
 
+2026-12-01 侧栏细化：按用户截图移除“全局”右侧的“唯一”、“世界”右侧的“EARTH”以及项目列表的对象数量；“接入 Agent”下增加同样式“设置”卡片，使用 Lucide SVG 齿轮图标。设置卡片暂为禁用占位，无点击处理、设置弹窗或持久化设置逻辑。窄屏继续显示图标。
+
 ## 5. 后续客户端阶段
 
 ### UI-008 · P3 · 将稳定的工作台迁入桌面客户端
@@ -159,3 +161,4 @@
 | 2026-11-29 | 建立 UI 工作流；明确先网页验证、后桌面客户端的路线 | 用户反馈、当前界面和已有浏览器检查；本次未修改运行代码 |
 | 2026-11-29 | UI-009：图谱/全局/世界命名，项目加号与创建弹窗，页面内待保存项目及按类型导航 | `npm run check` 通过（25 项业务/存储/HTTP 测试、类型及构建）；`npx playwright test` 18/18 通过；最终 `npm run build` 通过。包含焦点、取消、窄屏、待保存边界、模拟识别/项目世界隔离、既有布局/拖拽/镜头/暂停与 WebGL 恢复。桌面及窄屏截图在 `.data/previews/project-create-*.png`，尚待用户确认视觉；真实保存与跨刷新恢复依赖 BE-003 |
 | 2026-11-29 | UI-009 已以 `593a061` 推送至 `origin/main`；随后单独交付 UI-010 左侧边栏拖拽调宽 | `npm run check` 通过（25 项测试、类型与构建）；修复窄屏切换瞬时溢出后 `npm run build` 和 `npx playwright test` 20/20 通过。覆盖拖拽上下限、刷新恢复、键盘/双击复位、存储禁用、窄屏及原图形回归；截图 `.data/previews/sidebar-resized.png` |
+| 2026-12-01 | 移除侧栏导航小标签与项目数量，增加 Agent 下方的设置卡片占位 | `npm run check` 通过（当前工作区 32 项测试、类型及构建）；侧栏拖拽浏览器回归 2/2 通过。一次性浏览器检查确认桌面/窄屏位置、SVG 图标与禁用状态；原 `workbench.spec.ts` 因当前 Vault 有 4 项目而固定断言 3 项目失败，保留原数据与该测试，另按实际 API 计数验证搜索、4 项目全局、5 落点世界、Agent 弹窗和窄屏流程通过。截图 `.data/previews/sidebar-settings-placeholder.png` |

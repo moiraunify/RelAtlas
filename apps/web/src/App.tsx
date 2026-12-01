@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowDownLeft, ArrowUpRight, BookOpen, Box, ChevronRight, CircleDot, Code2, Compass, FileText, FolderClosed, Globe2, Maximize2, Network, Pause, Play, Plus, Search, Sparkles, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, BookOpen, Box, ChevronRight, CircleDot, Code2, Compass, FileText, FolderClosed, Globe2, Maximize2, Network, Pause, Play, Plus, Search, Settings, Sparkles, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { kindLabels, type GeographicData, type GraphData, type KnowledgeEdge, type KnowledgeNode, type Project, type SearchHit } from '@relatlas/contracts';
 import { get, type Status } from './api';
@@ -195,13 +195,13 @@ export function App() {
       <div className="nav-label">探索空间 <span>EXPLORE</span></div>
       <nav aria-label="视图导航">{(Object.keys(viewInfo) as View[]).map(key => {
         const Icon = viewInfo[key].icon;
-        return <button key={key} aria-label={viewInfo[key].title} className={`nav-item ${view === key ? 'active' : ''}`} onPointerEnter={() => preloadView(key)} onFocus={() => preloadView(key)} onClick={() => switchView(key)}><Icon size={17} />{viewInfo[key].title}{key === 'global' ? <span className="nav-tag">唯一</span> : key === 'geographic' ? <span className="nav-tag">EARTH</span> : null}</button>;
+        return <button key={key} aria-label={viewInfo[key].title} className={`nav-item ${view === key ? 'active' : ''}`} onPointerEnter={() => preloadView(key)} onFocus={() => preloadView(key)} onClick={() => switchView(key)}><Icon size={17} />{viewInfo[key].title}</button>;
       })}</nav>
       <div className="nav-label projects-label"><span className="projects-label-title">项目</span><button className="icon-button project-add" aria-label="新建项目" title="新建项目" onClick={() => setCreatingProject(true)}><Plus size={16} /></button></div>
-      <div className="project-list">{projects.map((project, i) => <button key={project.id} className={`project-item ${project.id === activeProjectId ? 'chosen' : ''}`} onClick={() => openProject(project.id, project.id)}><span className={`project-dot dot-${i % 3}`} /><span className="project-item-title">{project.title}</span><span className="project-count">{project.nodeCount}</span></button>)}
+      <div className="project-list">{projects.map((project, i) => <button key={project.id} className={`project-item ${project.id === activeProjectId ? 'chosen' : ''}`} onClick={() => openProject(project.id, project.id)}><span className={`project-dot dot-${i % 3}`} /><span className="project-item-title">{project.title}</span></button>)}
         {pendingProjects.length > 0 && <div className="pending-projects"><div className="pending-projects-label">待保存</div>{pendingProjects.map(project => <button key={project.id} className={`project-item pending-project ${project.id === activeProjectId ? 'chosen' : ''}`} onClick={() => openProject(project.id, null)}>{project.graphType === 'geographic' ? <Globe2 size={14} /> : <Network size={14} />}<span className="project-item-title">{project.title}</span><span className="pending-project-tag">待保存</span></button>)}</div>}
       </div>
-      <div className="sidebar-bottom"><div className="local-note"><span className="status-dot" /><span>本地 Vault</span><span className="local-label">FILE FIRST</span></div><p>知识属于你。<br />连接由你决定。</p><button className="agent-button" onClick={() => setConnecting(true)}><Code2 size={16} />接入 Agent<ArrowUpRight size={14} /></button></div>
+      <div className="sidebar-bottom"><div className="local-note"><span className="status-dot" /><span>本地 Vault</span><span className="local-label">FILE FIRST</span></div><p>知识属于你。<br />连接由你决定。</p><button className="agent-button" onClick={() => setConnecting(true)}><Code2 size={16} />接入 Agent<ArrowUpRight size={14} /></button><button className="agent-button settings-button" type="button" aria-label="设置" disabled><Settings size={16} /><span>设置</span></button></div>
     </aside>
     <div className="sidebar-resizer" role="separator" aria-label="调整左侧边栏宽度" aria-orientation="vertical" aria-controls="workspace-sidebar" aria-valuemin={sidebar.minimum} aria-valuemax={sidebar.maximum} aria-valuenow={sidebar.width} aria-valuetext={`${sidebar.width} 像素`} tabIndex={0} title="拖动调整侧栏宽度，双击恢复默认" {...sidebar.handleProps} />
 
