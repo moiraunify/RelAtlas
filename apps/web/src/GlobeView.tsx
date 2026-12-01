@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Globe, { type GlobeMethods } from 'react-globe.gl';
-import { MeshPhongMaterial, Quaternion, Vector3, type Group } from 'three';
+import { Mesh, MeshPhongMaterial, Quaternion, Vector3, type Group } from 'three';
 import type { GeographicData, GeoMarker } from '@relatlas/contracts';
 import { loadLand } from './land/load';
 import { createLandObject, stopLandObject, updateLandObject, recolorLandObject } from './land/scene';
 import type { LandData } from './land/format';
 import { releaseDetachedRenderer } from './graphics/resources';
 import type { ScenePalette } from './themes';
+import { hitTextBox, pointerRay } from './graphics/picking';
+import { useReleaseSelection } from './graphics/useReleaseSelection';
+
+const nativeClickHandledOnRelease = () => {};
 
 const noLand: LandData[] = [];
 function surfacePath(start: GeoMarker, end: GeoMarker) {
@@ -26,6 +30,7 @@ export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, r
   const landObject = useRef<Group>(undefined);
   const mounted = useRef(true);
   const paletteRef = useRef(palette);
+  const selection = useReleaseSelection(onSelect, active);
   useEffect(() => {
     const renderer = ref.current?.renderer();
     return () => { if (renderer) releaseDetachedRenderer(renderer); };
@@ -89,13 +94,42 @@ export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, r
     if (controls) { controls.autoRotate = rotating; controls.autoRotateSpeed = 0.3; }
   }, [rotating]);
   const labels = useMemo(() => data.markers.filter((m, i, all) => all.findIndex(p => p.placeId === m.placeId) === i), [data]);
-  return <div className="globe-stage" aria-busy={!presented} style={{ width, height }}><div className="globe-render" style={{ visibility: presented ? 'visible' : 'hidden' }}><Globe ref={ref} width={width} height={height} backgroundColor={palette.background} globeMaterial={material} onGlobeReady={onGlobeReady}
+  return <div className="globe-stage" aria-busy={!presented} style={{ width, height }} onPointerDownCapture={event => {
+    const instance = ref.current;
+    if (!presented || !instance) return;
+    const camera = instance.camera(), bounds = event.currentTarget.getBoundingClientRect();
+    const cameraPosition = camera.getWorldPosition(new Vector3());
+    const position = (marker: GeoMarker, altitude: number) => { const p = instance.getCoords(marker.lat, marker.lng, altitude); return new Vector3(p.x, p.y, p.z); };
+    const nearSide = (p: Vector3) => p.dot(cameraPosition.clone().sub(p)) > 0;
+    const candidates = data.markers.map(marker => {
+      const p = position(marker, .009), visible = nearSide(p), screen = p.clone().project(camera);
+      return { marker, visible, distance: Math.hypot(bounds.left + (screen.x + 1) * bounds.width / 2 - event.clientX, bounds.top + (1 - screen.y) * bounds.height / 2 - event.clientY) };
+    }).filter(item => item.visible && item.distance <= 8).sort((a, b) => a.distance - b.distance);
+    let id = candidates[0]?.marker.entityId ?? null;
+    if (!id) {
+      const ray = pointerRay(camera, event.currentTarget, event.clientX, event.clientY);
+      let nearest = Infinity;
+      // Match public Three.js text geometry to the labels supplied by this view;
+      // no private globe.gl object tags or cached hover targets are required.
+      instance.scene().traverse(object => {
+        if (!(object instanceof Mesh) || object.geometry.type !== 'TextGeometry') return;
+        // The text mesh is offset from its geographic anchor by label layout.
+        const center = (object.parent ?? object).getWorldPosition(new Vector3());
+        if (!nearSide(center)) return;
+        const label = labels.find(marker => position(marker, .012).distanceTo(center) < .5);
+        if (!label) return;
+        const point = hitTextBox(ray, object);
+        if (point && point.distanceTo(cameraPosition) < nearest) { nearest = point.distanceTo(cameraPosition); id = label.entityId; }
+      });
+    }
+    selection.begin(event, id);
+  }}><div className="globe-render" style={{ visibility: presented ? 'visible' : 'hidden' }}><Globe ref={ref} width={width} height={height} backgroundColor={palette.background} globeMaterial={material} onGlobeReady={onGlobeReady}
     showAtmosphere atmosphereColor={palette.atmosphere} atmosphereAltitude={0.12} showGraticules
     customLayerData={land} customThreeObject={createLand} customThreeObjectUpdate={updateLandObject}
     pointsData={data.markers} pointLat="lat" pointLng="lng" pointAltitude={0.009} pointRadius={0.38}
     pointColor={marker => (marker as GeoMarker).entityId === selectedId ? palette.highlight : palette.marker}
     pointLabel={marker => { const m = marker as GeoMarker; return `<div class="graph-tooltip">${`${m.title} · ${m.placeTitle}`.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</div>`; }}
-    onPointClick={marker => onSelect((marker as GeoMarker).entityId)}
+    onPointClick={nativeClickHandledOnRelease} onLabelClick={nativeClickHandledOnRelease}
     labelsData={labels} labelLat="lat" labelLng="lng" labelText="placeTitle" labelSize={1.1} labelDotRadius={0} labelAltitude={0.012} labelColor={() => palette.geoLabel} labelResolution={2}
     pathsData={paths} pathPoints="coordinates" pathPointLat="lat" pathPointLng="lng" pathPointAlt={0.006}
     pathColor={() => palette.path} pathStroke={0.55} pathTransitionDuration={0}
