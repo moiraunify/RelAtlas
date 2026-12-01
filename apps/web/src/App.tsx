@@ -7,6 +7,8 @@ import { loadLand } from './land/load';
 import { CanvasBoundary } from './CanvasBoundary';
 import { ProjectCreateDialog, type PendingProject, type ProjectGraphType } from './ProjectCreateDialog';
 import { useSidebarResize } from './useSidebarResize';
+import { useTheme } from './useTheme';
+import { SettingsDialog } from './SettingsDialog';
 
 const loadGraphView = () => import('./GraphView');
 const loadGlobeView = () => import('./GlobeView');
@@ -29,6 +31,8 @@ const viewInfo = {
 
 export function App() {
   const sidebar = useSidebarResize();
+  const { theme, setTheme } = useTheme();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [view, setView] = useState<View>('classic');
   const [projects, setProjects] = useState<Project[]>([]);
   const [pendingProjects, setPendingProjects] = useState<PendingProject[]>([]);
@@ -146,9 +150,9 @@ export function App() {
   }, [search, revision]);
 
   useEffect(() => {
-    const listener = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 'k' && !creatingProject) { e.preventDefault(); input.current?.focus(); } if (e.key === 'Escape' && !creatingProject) { setConnecting(false); setSearch(''); } };
+    const listener = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 'k' && !creatingProject && !settingsOpen) { e.preventDefault(); input.current?.focus(); } if (e.key === 'Escape' && !creatingProject && !settingsOpen) { setConnecting(false); setSearch(''); } };
     window.addEventListener('keydown', listener); return () => window.removeEventListener('keydown', listener);
-  }, [creatingProject]);
+  }, [creatingProject, settingsOpen]);
 
   const select = useCallback((id: string) => setSelectedId(id), []);
   const currentProject = pendingProject ?? projects.find(p => p.id === activeProjectId);
@@ -201,7 +205,7 @@ export function App() {
       <div className="project-list">{projects.map((project, i) => <button key={project.id} className={`project-item ${project.id === activeProjectId ? 'chosen' : ''}`} onClick={() => openProject(project.id, project.id)}><span className={`project-dot dot-${i % 3}`} /><span className="project-item-title">{project.title}</span></button>)}
         {pendingProjects.length > 0 && <div className="pending-projects"><div className="pending-projects-label">待保存</div>{pendingProjects.map(project => <button key={project.id} className={`project-item pending-project ${project.id === activeProjectId ? 'chosen' : ''}`} onClick={() => openProject(project.id, null)}>{project.graphType === 'geographic' ? <Globe2 size={14} /> : <Network size={14} />}<span className="project-item-title">{project.title}</span><span className="pending-project-tag">待保存</span></button>)}</div>}
       </div>
-      <div className="sidebar-bottom"><div className="local-note"><span className="status-dot" /><span>本地 Vault</span><span className="local-label">FILE FIRST</span></div><p>知识属于你。<br />连接由你决定。</p><button className="agent-button" onClick={() => setConnecting(true)}><Code2 size={16} />接入 Agent<ArrowUpRight size={14} /></button><button className="agent-button settings-button" type="button" aria-label="设置" disabled><Settings size={16} /><span>设置</span></button></div>
+      <div className="sidebar-bottom"><div className="local-note"><span className="status-dot" /><span>本地 Vault</span><span className="local-label">FILE FIRST</span></div><p>知识属于你。<br />连接由你决定。</p><button className="agent-button" onClick={() => setConnecting(true)}><Code2 size={16} />接入 Agent<ArrowUpRight size={14} /></button><button className="agent-button settings-button" type="button" aria-label="设置" onClick={() => setSettingsOpen(true)}><Settings size={16} /><span>设置</span></button></div>
     </aside>
     <div className="sidebar-resizer" role="separator" aria-label="调整左侧边栏宽度" aria-orientation="vertical" aria-controls="workspace-sidebar" aria-valuemin={sidebar.minimum} aria-valuemax={sidebar.maximum} aria-valuenow={sidebar.width} aria-valuetext={`${sidebar.width} 像素`} tabIndex={0} title="拖动调整侧栏宽度，双击恢复默认" {...sidebar.handleProps} />
 
@@ -215,9 +219,9 @@ export function App() {
           <div className="panel-top"><div><CircleDot size={14} /><strong>{info.title}</strong>{!pendingProject && <span className="live-label">LIVE</span>}</div><div className="canvas-tools"><button className={`icon-button ${rotating ? 'enabled' : ''}`} aria-label={rotating ? '暂停旋转' : '自动旋转'} onClick={() => setRotating(!rotating)}>{rotating ? <Pause size={14} /> : <Play size={14} />}</button><button className="icon-button" aria-label="适应视图" onClick={() => view === 'geographic' ? setGeoFitKey(k => k + 1) : setGraphFitKeys(keys => ({ ...keys, [view]: keys[view] + 1 }))}><Maximize2 size={15} /></button></div></div>
           <div className="canvas-wrap" ref={viewport}>
             <CanvasBoundary key={view}>{canvasContent}</CanvasBoundary>
-            {GraphView && classicGraph && <div className="graph-slot" data-view="classic" style={{ display: view === 'classic' && classicGraph.projectId === projectId ? 'block' : 'none' }}><CanvasBoundary><GraphView data={classicGraph.data} selectedId={selectedId} onSelect={select} {...size} global={false} fitKey={graphFitKeys.classic} rotating={rotating} active={view === 'classic' && classicGraph.projectId === projectId} /></CanvasBoundary></div>}
-            {GraphView && globalGraph && <div className="graph-slot" data-view="global" style={{ display: view === 'global' ? 'block' : 'none' }}><CanvasBoundary><GraphView data={globalGraph} selectedId={selectedId} onSelect={select} {...size} global={true} fitKey={graphFitKeys.global} rotating={rotating} active={view === 'global'} /></CanvasBoundary></div>}
-            {globeData && GlobeView && <div className="globe-slot" style={{ display: view === 'geographic' && geo ? 'block' : 'none' }}><CanvasBoundary><GlobeView data={globeData} selectedId={selectedId} onSelect={select} {...size} fitKey={geoFitKey} rotating={rotating} active={view === 'geographic' && Boolean(geo)} /></CanvasBoundary></div>}
+            {GraphView && classicGraph && <div className="graph-slot" data-view="classic" style={{ display: view === 'classic' && classicGraph.projectId === projectId ? 'block' : 'none' }}><CanvasBoundary><GraphView palette={theme.palette} data={classicGraph.data} selectedId={selectedId} onSelect={select} {...size} global={false} fitKey={graphFitKeys.classic} rotating={rotating} active={view === 'classic' && classicGraph.projectId === projectId} /></CanvasBoundary></div>}
+            {GraphView && globalGraph && <div className="graph-slot" data-view="global" style={{ display: view === 'global' ? 'block' : 'none' }}><CanvasBoundary><GraphView palette={theme.palette} data={globalGraph} selectedId={selectedId} onSelect={select} {...size} global={true} fitKey={graphFitKeys.global} rotating={rotating} active={view === 'global'} /></CanvasBoundary></div>}
+            {globeData && GlobeView && <div className="globe-slot" style={{ display: view === 'geographic' && geo ? 'block' : 'none' }}><CanvasBoundary><GlobeView palette={theme.palette} data={globeData} selectedId={selectedId} onSelect={select} {...size} fitKey={geoFitKey} rotating={rotating} active={view === 'geographic' && Boolean(geo)} /></CanvasBoundary></div>}
             {view === 'geographic' && geo && geo.markers.length === 0 && <div className="canvas-empty-notice" role="status">暂无已定位实体</div>}
             <div className="canvas-corner top-left"><span className="crosshair">+</span><span>{view === 'geographic' ? 'WGS84 · CITY PRECISION' : view === 'global' ? 'ONE SPACE · CONNECTED PROJECTS' : 'LOCAL KNOWLEDGE NETWORK'}</span></div>
             <div className="canvas-legend">{view === 'geographic' ? <><span><i className="legend-dot geo-dot" />实体地点</span><span><i className="legend-line" />关系投影</span></> : <><span><i className="legend-dot note-dot" />笔记</span><span><i className="legend-dot concept-dot" />概念</span><span><i className="legend-dot project-dot-legend" />项目</span><span><i className="legend-dashed" />候选关系</span></>}</div>
@@ -235,6 +239,7 @@ export function App() {
       {status && status.diagnostics.length > 0 && <details className="diagnostics"><summary>查看 {status.diagnostics.length} 条 Vault 诊断</summary>{status.diagnostics.map((d, i) => <p key={i}><code>{d.filePath}</code> · {d.message}</p>)}</details>}
       <footer className="app-footer"><span>RelAtlas / Personal Knowledge Space</span><span>{status?.demo ? '演示数据 · 人物、机构及合作关系均为虚构' : '本地知识 · 文件优先'}<span className="footer-separator">/</span>v0.1 Foundation</span></footer>
     </main>
+    {settingsOpen && <SettingsDialog theme={theme} onTheme={setTheme} onClose={() => setSettingsOpen(false)} />}
     {creatingProject && <ProjectCreateDialog onClose={() => setCreatingProject(false)} onCreate={createProject} />}
     {connecting && <div className="modal-backdrop" onClick={() => setConnecting(false)}><section className="connect-modal" role="dialog" aria-modal="true" aria-labelledby="connect-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><span className="eyebrow">HARNESS INDEPENDENT</span><button className="icon-button" aria-label="关闭接入说明" onClick={() => setConnecting(false)}><X size={18} /></button></div><h2 id="connect-title">把 Agent 连接到你的知识</h2><p>HTTP、MCP 与 CLI 访问同一个 Core。当前支持检索、读图、阅读与创建草稿。</p><h3>HTTP API</h3><pre>GET http://127.0.0.1:4310/api/v1/projects{'\n'}GET http://127.0.0.1:4310/api/v1/search?q=知识</pre><h3>MCP · stdio</h3><pre>{JSON.stringify({ mcpServers: { relatlas: { command: 'node', args: ['--import', 'tsx', 'packages/mcp/src/index.ts'], cwd: '你的工程绝对路径', env: { RELATLAS_API_URL: 'http://127.0.0.1:4310' } } } }, null, 2)}</pre><h3>CLI · 在工程根目录运行</h3><pre>npm run cli -- search 知识{'\n'}npm run cli -- global</pre><p className="modal-footnote">请先启动 Core，并将 MCP 配置中的 cwd 替换为实际工程目录。草稿写入 AI outputs/；原文覆盖、批量整理与原生模型运行器后续扩展。自定义端口后请同步调整连接地址。</p></section></div>}
   </div>;
