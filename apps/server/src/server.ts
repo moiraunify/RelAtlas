@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
 import { RelAtlasError, type KnowledgeStore } from '@relatlas/core';
-import { draftInputSchema } from '@relatlas/contracts';
+import { draftInputSchema, projectStatusSchema, projectMutationSchema } from '@relatlas/contracts';
 
 export function createServer(store: KnowledgeStore, webRoot?: string) {
   const app = Fastify({ logger: false, bodyLimit: 150_000 });
@@ -28,7 +28,14 @@ export function createServer(store: KnowledgeStore, webRoot?: string) {
     return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: '内部错误，请检查服务日志' } });
   });
   app.get('/api/v1/status', async () => ({ name: 'RelAtlas', version: '0.1.0', ...store.status() }));
-  app.get('/api/v1/projects', async () => ({ projects: store.projects() }));
+  app.get('/api/v1/projects', async request => {
+    const { status } = z.object({ status: z.union([projectStatusSchema, z.literal('all')]).default('active') }).parse(request.query);
+    return { projects: store.projects(status) };
+  });
+  for (const action of ['archive', 'restore', 'delete'] as const) {
+    app.route({ method: action === 'delete' ? 'DELETE' : 'POST', url: `/api/v1/projects/:id${action === 'delete' ? '' : `/${action}`}`,
+      handler: async request => store.mutateProject(z.object({ id: z.string().min(1) }).parse(request.params).id, action, projectMutationSchema.parse(request.body)) });
+  }
   app.get('/api/v1/graphs/global', async () => store.globalGraph());
   app.get('/api/v1/graphs/classic', async request => {
     const { projectId } = z.object({ projectId: z.string().min(1) }).parse(request.query);

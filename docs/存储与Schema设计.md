@@ -2,6 +2,15 @@
 
 日期：2026-11-29。决策状态：已采用并实现 v1 持久投影；任务、审阅和编辑业务未实现。本文与 [Vault 格式](Vault-数据格式.md)、[接入说明](接入说明.md) 一起维护。
 
+
+## 当前版本补充：项目生命周期
+
+后续同日交付已支持项目归档、逻辑删除和恢复，详见 [项目生命周期接口](项目生命周期接口.md)。以下原有章节保留 BE-002 的 v1 基线；当前文件读取兼容 v1/v2、写入 v2，SQL schema v2。生命周期引入投影 v2，当前程序已因后续中心连接选项升级为投影 v3。**migration 1 未修改**，追加 migration 2：`nodes.project_status TEXT NOT NULL DEFAULT 'active'`，枚举 active/archived/deleted，非项目必须 active，增加 `(kind,project_status)` 索引。
+
+状态仍以项目 Markdown 的 v2 字段 `project_status` 为唯一权威；旧 v1 文件缺省活跃。归档和逻辑删除不改成员声明。索引保留已删除项目的状态记录，以便恢复和避免成员产生虚假断链，但普通投影排除它。更新失败仍从文件对账，不将数据库改成知识权威。
+
+项目专用操作将原文件副本、捕获文件和操作记录保存在隐藏的 `.relatlas-project-operations/<uuid>/`，不纳入知识节点扫描，须随 Vault 备份。它不属于可丢弃索引，不触碰 `runtime.sqlite`，也不代表通用任务/审阅历史或通用撤销已实现。捕获中断且原路径缺失会要求人工恢复；具体硬链接文件系统要求、外部句柄冲突与恢复流程见生命周期文档。
+
 ## 1. 本次决策与范围
 
 采用 **Vault 文件作为知识事实的唯一权威，SQLite 作为可重建的结构化索引**。Core 通过 `IndexPersistence` 接口提交快照，SQLite 实现在独立的 `packages/storage`；Core 不依赖 SQLite、模型或界面。

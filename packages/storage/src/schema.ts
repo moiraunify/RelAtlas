@@ -94,6 +94,14 @@ export const indexMigrations: readonly Migration[] = [{
       message TEXT NOT NULL
     ) STRICT;
   `,
+}, {
+  version: 2,
+  name: 'project-lifecycle',
+  sql: `
+    ALTER TABLE nodes ADD COLUMN project_status TEXT NOT NULL DEFAULT 'active'
+      CHECK (project_status IN ('active', 'archived', 'deleted') AND (project_status = 'active' OR kind = 'project'));
+    CREATE INDEX nodes_project_status ON nodes(kind, project_status);
+  `,
 }];
 
 export const indexSchemaVersion = indexMigrations.length;

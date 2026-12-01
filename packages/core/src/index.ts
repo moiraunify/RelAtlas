@@ -6,11 +6,15 @@ import remarkParse from 'remark-parse';
 import { visit } from 'unist-util-visit';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
-  metadataSchema, draftInputSchema, vaultSchemaVersion,
+  metadataSchema, draftInputSchema, vaultSchemaVersion, projectMutationSchema,
   type Diagnostic, type DraftInput, type GeographicData, type GraphData,
   type KnowledgeNode, type KnowledgeEdge, type Project, type SearchHit,
+  type ProjectStatus, type ProjectAction, type ProjectMutationInput, type ProjectMutationResult,
 } from '@relatlas/contracts';
 import { indexProjectionVersion, type IndexPersistence } from './persistence';
+import { RelAtlasError } from './errors';
+import { checkProjectRecovery, writeProjectStatus } from './project-files';
+export { RelAtlasError } from './errors';
 
 export { indexProjectionVersion, type IndexPersistence, type IndexSnapshot, type IndexStorageStatus } from './persistence';
 
@@ -18,10 +22,6 @@ type ParsedNote = { node: KnowledgeNode; markdown: string; links: string[]; rela
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const normalized = (value: string) => value.normalize('NFKC').toLowerCase();
 const slash = (value: string) => value.split(path.sep).join('/');
-
-export class RelAtlasError extends Error {
-  constructor(public code: string, message: string, public statusCode = 400) { super(message); }
-}
 
 export function parseNote(raw: string, filePath: string): ParsedNote {
   const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
@@ -45,6 +45,7 @@ export function parseNote(raw: string, filePath: string): ParsedNote {
     node: {
       id: meta.relatlas_id, title: meta.title, kind: meta.type, projectIds: meta.projects,
       summary: meta.summary, tags: meta.tags, filePath, revision: hash(raw), demo: meta.demo,
+      ...(meta.type === 'project' ? { projectStatus: meta.project_status ?? 'active' } : {}),
       ...(meta.location ? { location: meta.location } : {}),
     },
     markdown, links, relations: meta.relations, connectToProject: meta.connect_to_project ?? true,
@@ -72,14 +73,19 @@ export class KnowledgeStore {
   constructor(public readonly vaultPath: string, private readonly index?: IndexPersistence) {}
 
   reload(): Promise<void> {
-    const operation = this.reloadQueue.then(() => this.rebuild());
-    this.reloadQueue = operation.catch(() => {});
+    return this.enqueue(() => this.rebuild());
+  }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const operation = this.reloadQueue.then(work);
+    this.reloadQueue = operation.then(() => {}, () => {});
     return operation;
   }
 
   whenIdle(): Promise<void> { return this.reloadQueue; }
 
   private async rebuild() {
+    await checkProjectRecovery(this.vaultPath);
     const next = new Map<string, ParsedNote>();
     const diagnostics: Diagnostic[] = [];
     const blockedIds = new Set<string>();
@@ -116,6 +122,7 @@ export class KnowledgeStore {
     const edges = new Map<string, KnowledgeEdge>();
     const add = (edge: Omit<KnowledgeEdge, 'id'>) => {
       if (edge.source === edge.target) return;
+      if (next.get(edge.source)?.node.projectStatus === 'deleted' || next.get(edge.target)?.node.projectStatus === 'deleted') return;
       const id = hash(`${edge.source}:${edge.type}:${edge.target}`).slice(0, 20);
       edges.set(id, { id, ...edge });
     };
@@ -158,21 +165,21 @@ export class KnowledgeStore {
   }
 
   status() {
-    return { revision: this.revision, nodeCount: this.notes.size, edgeCount: this.edges.length,
+    return { revision: this.revision, nodeCount: [...this.notes.values()].filter(n => n.node.projectStatus !== 'deleted').length, edgeCount: this.edges.length,
       projectCount: this.projects().length, diagnostics: this.diagnostics,
       demo: [...this.notes.values()].some(n => n.node.demo),
       index: this.index?.status() ?? { engine: 'memory' as const } };
   }
 
-  projects(): Project[] {
-    return [...this.notes.values()].filter(n => n.node.kind === 'project').map(({ node }) => ({
-      ...node, nodeCount: [...this.notes.values()].filter(n => n.node.projectIds.includes(node.id)).length,
+  projects(status: ProjectStatus | 'all' = 'active'): Project[] {
+    return [...this.notes.values()].filter(n => n.node.kind === 'project' && (status === 'all' || n.node.projectStatus === status)).map(({ node }) => ({
+      ...node, nodeCount: [...this.notes.values()].filter(n => n.node.projectStatus !== 'deleted' && n.node.projectIds.includes(node.id)).length,
     }));
   }
 
   read(id: string) {
     const note = this.notes.get(id);
-    if (!note) throw new RelAtlasError('NOT_FOUND', '未找到知识对象', 404);
+    if (!note || note.node.projectStatus === 'deleted') throw new RelAtlasError('NOT_FOUND', '未找到知识对象', 404);
     const edges = this.edges.filter(e => e.source === id || e.target === id);
     const relatedIds = new Set(edges.flatMap(e => [e.source, e.target]).filter(other => other !== id));
     const relatedNodes = [...relatedIds].map(other => this.notes.get(other)!.node);
@@ -180,8 +187,8 @@ export class KnowledgeStore {
   }
 
   projectGraph(projectId: string): GraphData {
-    if (this.notes.get(projectId)?.node.kind !== 'project') throw new RelAtlasError('NOT_FOUND', '项目不存在', 404);
-    const nodes = [...this.notes.values()].map(n => n.node).filter(n => n.id === projectId || n.projectIds.includes(projectId));
+    this.requireProject(projectId);
+    const nodes = [...this.notes.values()].map(n => n.node).filter(n => n.projectStatus !== 'deleted' && (n.id === projectId || n.projectIds.includes(projectId)));
     const ids = new Set(nodes.map(n => n.id));
     return { nodes, edges: this.edges.filter(e => ids.has(e.source) && ids.has(e.target)), revision: this.revision };
   }
@@ -210,7 +217,7 @@ export class KnowledgeStore {
   }
 
   geographic(projectId?: string): GeographicData {
-    if (projectId && this.notes.get(projectId)?.node.kind !== 'project') throw new RelAtlasError('NOT_FOUND', '项目不存在', 404);
+    if (projectId) this.requireProject(projectId);
     const eligible = (id: string) => !projectId || this.notes.get(id)?.node.projectIds.includes(projectId);
     const markers = this.edges.filter(e => e.type === 'located_in' && e.status !== 'suggested' && eligible(e.source)).flatMap(edge => {
       const entity = this.notes.get(edge.source)?.node;
@@ -230,10 +237,10 @@ export class KnowledgeStore {
   }
 
   search(query: string, projectId?: string, limit = 20): SearchHit[] {
-    if (projectId && this.notes.get(projectId)?.node.kind !== 'project') throw new RelAtlasError('NOT_FOUND', '项目不存在', 404);
+    if (projectId) this.requireProject(projectId);
     const q = normalized(query.trim());
     if (!q) return [];
-    return [...this.notes.values()].filter(n => !projectId || n.node.projectIds.includes(projectId) || n.node.id === projectId).flatMap(({ node, markdown }) => {
+    return [...this.notes.values()].filter(n => n.node.projectStatus !== 'deleted' && (!n.node.projectStatus || n.node.projectStatus === 'active' || n.node.id === projectId)).filter(n => !projectId || n.node.projectIds.includes(projectId) || n.node.id === projectId).flatMap(({ node, markdown }) => {
       const text = normalized(markdown);
       const at = text.indexOf(q);
       const score = (normalized(node.title).includes(q) ? 10 : 0) + (normalized(node.summary).includes(q) ? 4 : 0) + (at >= 0 ? 1 : 0);
@@ -241,9 +248,39 @@ export class KnowledgeStore {
     }).sort((a, b) => b.score - a.score || a.node.title.localeCompare(b.node.title)).slice(0, Math.min(100, Math.max(1, limit)));
   }
 
-  async createDraft(input: DraftInput) {
+  private requireProject(id: string, includeDeleted = false) {
+    const node = this.notes.get(id)?.node;
+    if (node?.kind !== 'project' || (!includeDeleted && node.projectStatus === 'deleted')) throw new RelAtlasError('NOT_FOUND', '项目不存在', 404);
+    return node;
+  }
+
+  mutateProject(id: string, action: ProjectAction, input: ProjectMutationInput): Promise<ProjectMutationResult> {
+    const { expectedRevision } = projectMutationSchema.parse(input);
+    return this.enqueue(async () => {
+      await this.rebuild(); // Include external moves, duplicate IDs and file edits.
+      const node = this.requireProject(id, true);
+      if (node.revision !== expectedRevision) throw new RelAtlasError('REVISION_CONFLICT', '项目版本已变化，请重新读取后重试', 409);
+      const status: ProjectStatus = action === 'archive' ? 'archived' : action === 'delete' ? 'deleted' : 'active';
+      if (node.projectStatus === 'deleted' && action === 'archive') throw new RelAtlasError('INVALID_PROJECT_STATE', '已删除项目须先恢复', 409);
+      const operation = node.projectStatus === status ? null : await writeProjectStatus(this.vaultPath, node.filePath, expectedRevision, status, action);
+      if (operation) {
+        try { await this.rebuild(); await operation.finish('indexed'); }
+        catch { throw new RelAtlasError('INDEX_UPDATE_FAILED', `项目文件已更新，但索引或记录未完成；请重新索引。操作：${operation.id}，恢复资料：${operation.recoveryPath}`, 503); }
+      }
+      const project = this.projects('all').find(p => p.id === id);
+      if (!project || project.projectStatus !== status || (operation && project.revision !== operation.revision)) {
+        throw new RelAtlasError('REVISION_CONFLICT', `项目在更新后再次改变，请重新读取；恢复资料：${operation?.recoveryPath ?? '无新增操作'}`, 409);
+      }
+      return { project, operation: { id: operation?.id ?? null, action, changed: operation !== null, previousRevision: expectedRevision, revision: project.revision, recoveryPath: operation?.recoveryPath ?? null } };
+    });
+  }
+
+  createDraft(input: DraftInput) { return this.enqueue(() => this.writeDraft(input)); }
+
+  private async writeDraft(input: DraftInput) {
+    await this.rebuild();
     const data = draftInputSchema.parse(input);
-    for (const id of data.projectIds) if (this.notes.get(id)?.node.kind !== 'project') throw new RelAtlasError('INVALID_PROJECT', `项目不存在：${id}`);
+    for (const id of data.projectIds) if (this.notes.get(id)?.node.kind !== 'project' || this.notes.get(id)?.node.projectStatus !== 'active') throw new RelAtlasError('INVALID_PROJECT', `项目不存在或已归档/删除：${id}`);
     const directory = path.join(this.vaultPath, 'AI outputs');
     await mkdir(directory, { recursive: true });
     if (!isInside(await realpath(this.vaultPath), await realpath(directory)) || (await lstat(directory)).isSymbolicLink()) {
@@ -253,7 +290,7 @@ export class KnowledgeStore {
     const filePath = path.join(directory, `${id}.md`);
     const meta = stringifyYaml({ relatlas_schema: vaultSchemaVersion, relatlas_id: id, title: data.title, type: 'note', projects: data.projectIds, tags: ['AI草稿'], ...(data.connectToProject !== undefined ? { connect_to_project: data.connectToProject } : {}) });
     await writeFile(filePath, `---\n${meta}---\n\n${data.markdown}\n`, { encoding: 'utf8', flag: 'wx' });
-    await this.reload();
+    await this.rebuild();
     return this.read(id);
   }
 }

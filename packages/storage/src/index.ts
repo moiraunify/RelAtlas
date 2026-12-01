@@ -47,7 +47,7 @@ function connect(paths: StoragePaths): DatabaseSync {
       .run(paths.vaultKey, paths.vaultPath, indexProjectionVersion);
     if (db.prepare('PRAGMA foreign_key_check').all().length) throw new StorageError('INVALID_INDEX_SCHEMA', '索引外键检查失败；请保留数据库并检查。');
     // Missing tables/columns are schema drift, not physical corruption.
-    db.prepare('SELECT id, file_path, content_revision, title, kind, summary, markdown, demo FROM nodes LIMIT 0');
+    db.prepare('SELECT id, file_path, content_revision, title, kind, summary, markdown, demo, project_status FROM nodes LIMIT 0');
     db.prepare('SELECT node_id, ordinal, project_id FROM node_projects LIMIT 0');
     db.prepare('SELECT node_id, ordinal, tag FROM node_tags LIMIT 0');
     db.prepare('SELECT node_id, lat, lng, precision FROM locations LIMIT 0');
@@ -112,13 +112,13 @@ export class SqliteKnowledgeIndex implements IndexPersistence {
     db.exec('BEGIN IMMEDIATE');
     try {
       db.exec('DELETE FROM edge_origins; DELETE FROM edges; DELETE FROM nodes; DELETE FROM diagnostics;');
-      const note = db.prepare('INSERT INTO nodes(id, file_path, content_revision, title, kind, summary, markdown, demo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+      const note = db.prepare('INSERT INTO nodes(id, file_path, content_revision, title, kind, summary, markdown, demo, project_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
       const project = db.prepare('INSERT INTO node_projects(node_id, ordinal, project_id) VALUES (?, ?, ?)');
       const tag = db.prepare('INSERT INTO node_tags(node_id, ordinal, tag) VALUES (?, ?, ?)');
       const location = db.prepare('INSERT INTO locations(node_id, lat, lng, precision) VALUES (?, ?, ?, ?)');
       const revisions = new Map<string, string>();
       for (const { node, markdown } of snapshot.notes) {
-        note.run(node.id, node.filePath, node.revision, node.title, node.kind, node.summary, markdown, Number(node.demo));
+        note.run(node.id, node.filePath, node.revision, node.title, node.kind, node.summary, markdown, Number(node.demo), node.projectStatus ?? 'active');
         node.projectIds.forEach((id, ordinal) => project.run(node.id, ordinal, id));
         node.tags.forEach((value, ordinal) => tag.run(node.id, ordinal, value));
         if (node.location) location.run(node.id, node.location.lat, node.location.lng, node.location.precision);
@@ -164,6 +164,7 @@ export class SqliteKnowledgeIndex implements IndexPersistence {
         id: String(row.id), filePath: String(row.file_path), revision: String(row.content_revision),
         title: String(row.title), kind: row.kind as KnowledgeNode['kind'], summary: String(row.summary),
         demo: Boolean(row.demo), projectIds: [], tags: [],
+        ...(row.kind === 'project' ? { projectStatus: row.project_status as KnowledgeNode['projectStatus'] } : {}),
       };
       notes.set(node.id, { node, markdown: String(row.markdown) });
     }

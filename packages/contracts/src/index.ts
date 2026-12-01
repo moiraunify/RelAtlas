@@ -4,7 +4,13 @@ export const nodeKinds = ['project', 'note', 'source', 'concept', 'person', 'org
 export const nodeKindSchema = z.enum(nodeKinds);
 export type NodeKind = z.infer<typeof nodeKindSchema>;
 
-export const vaultSchemaVersion = 1;
+export const vaultSchemaVersion = 2;
+export const projectStatuses = ['active', 'archived', 'deleted'] as const;
+export const projectStatusSchema = z.enum(projectStatuses);
+export type ProjectStatus = z.infer<typeof projectStatusSchema>;
+export const projectMutationSchema = z.object({ expectedRevision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+export type ProjectMutationInput = z.infer<typeof projectMutationSchema>;
+export type ProjectAction = 'archive' | 'delete' | 'restore';
 
 export const relationSchema = z.object({
   target: z.string().min(1),
@@ -14,8 +20,8 @@ export const relationSchema = z.object({
 });
 
 export const metadataSchema = z.object({
-  // Existing files without a marker are v1; unknown versions are not interpreted.
-  relatlas_schema: z.literal(vaultSchemaVersion).default(vaultSchemaVersion),
+  // Legacy files remain v1; lifecycle writes use v2 so old readers refuse them.
+  relatlas_schema: z.union([z.literal(1), z.literal(2)]).default(1),
   relatlas_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/),
   title: z.string().min(1),
   type: nodeKindSchema.default('note'),
@@ -24,12 +30,17 @@ export const metadataSchema = z.object({
   summary: z.string().default(''),
   tags: z.array(z.string()).default([]),
   demo: z.boolean().default(false),
+  project_status: projectStatusSchema.optional(),
   relations: z.array(relationSchema).default([]),
   location: z.object({
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180),
     precision: z.enum(['city', 'region', 'country', 'exact']).default('city'),
   }).optional(),
+}).superRefine((meta, ctx) => {
+  if (meta.project_status !== undefined && (meta.type !== 'project' || meta.relatlas_schema !== 2)) {
+    ctx.addIssue({ code: 'custom', path: ['project_status'], message: '项目状态仅可用于 relatlas_schema: 2 的 project 文件' });
+  }
 });
 
 export type KnowledgeNode = {
@@ -42,6 +53,7 @@ export type KnowledgeNode = {
   filePath: string;
   revision: string;
   demo: boolean;
+  projectStatus?: ProjectStatus;
   location?: { lat: number; lng: number; precision: 'city' | 'region' | 'country' | 'exact' };
 };
 
@@ -57,6 +69,10 @@ export type KnowledgeEdge = {
 
 export type GraphData = { nodes: KnowledgeNode[]; edges: KnowledgeEdge[]; revision: string };
 export type Project = KnowledgeNode & { nodeCount: number };
+export type ProjectMutationResult = {
+  project: Project;
+  operation: { id: string | null; action: ProjectAction; changed: boolean; previousRevision: string; revision: string; recoveryPath: string | null };
+};
 export type Diagnostic = { filePath: string; message: string };
 export type GeoMarker = { id: string; entityId: string; placeId: string; title: string; placeTitle: string; lat: number; lng: number; precision: string; reason: string; edgeId: string };
 export type GeoPath = { id: string; source: GeoMarker; target: GeoMarker; edge: KnowledgeEdge };

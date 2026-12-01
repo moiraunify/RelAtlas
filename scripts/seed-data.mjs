@@ -61,7 +61,7 @@ export const seedData = [
 
 export function serializeSeed(item) {
   const { id, type, title, projects, summary, links = [], body, ...extra } = item;
-  const meta = { relatlas_schema: 1, relatlas_id: id, title, type, projects, summary, demo: true, ...extra };
+  const meta = { relatlas_schema: 2, relatlas_id: id, title, type, projects, summary, demo: true, ...extra };
   const frontmatter = Object.entries(meta).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n');
   return `---\n${frontmatter}\n---\n\n# ${title}\n\n${body || summary}\n${links.length ? `\n## 相关知识\n\n${links.map(link => `- [[${link}]]`).join('\n')}\n` : ''}`;
 }
