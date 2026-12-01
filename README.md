@@ -31,6 +31,8 @@ npm run dev
 
 ## 当前能力
 
+图谱成员默认连接中心节点。成员 Markdown 可设置 `connect_to_project: false`，保留归属、图谱展示、搜索和计数，同时省略自动中心连线。显式关系照常显示，适用于所有对象类型和主题。HTTP/MCP 创建草稿可传 `connectToProject: false`；省略保持默认。当前没有网页节点编辑开关，选项对该对象全部项目归属生效。详见 [中心连接选项](docs/成员中心连接选项.md)。
+
 | 模块 | 已实现 |
 | --- | --- |
 | 知识核心 | YAML 元数据、稳定 ID、Markdown 正文、双链与相对 Markdown 链接、关系与来源对象 |

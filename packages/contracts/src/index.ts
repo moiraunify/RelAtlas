@@ -20,6 +20,7 @@ export const metadataSchema = z.object({
   title: z.string().min(1),
   type: nodeKindSchema.default('note'),
   projects: z.array(z.string()).default([]),
+  connect_to_project: z.boolean().optional(),
   summary: z.string().default(''),
   tags: z.array(z.string()).default([]),
   demo: z.boolean().default(false),
@@ -66,6 +67,7 @@ export const draftInputSchema = z.object({
   title: z.string().trim().min(1).max(160),
   markdown: z.string().min(1).max(100_000),
   projectIds: z.array(z.string()).min(1).max(20),
+  connectToProject: z.boolean().optional(),
 });
 export type DraftInput = z.infer<typeof draftInputSchema>;
 

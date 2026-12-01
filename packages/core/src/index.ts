@@ -14,7 +14,7 @@ import { indexProjectionVersion, type IndexPersistence } from './persistence';
 
 export { indexProjectionVersion, type IndexPersistence, type IndexSnapshot, type IndexStorageStatus } from './persistence';
 
-type ParsedNote = { node: KnowledgeNode; markdown: string; links: string[]; relations: ReturnType<typeof metadataSchema.parse>['relations'] };
+type ParsedNote = { node: KnowledgeNode; markdown: string; links: string[]; relations: ReturnType<typeof metadataSchema.parse>['relations']; connectToProject: boolean };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const normalized = (value: string) => value.normalize('NFKC').toLowerCase();
 const slash = (value: string) => value.split(path.sep).join('/');
@@ -47,7 +47,7 @@ export function parseNote(raw: string, filePath: string): ParsedNote {
       summary: meta.summary, tags: meta.tags, filePath, revision: hash(raw), demo: meta.demo,
       ...(meta.location ? { location: meta.location } : {}),
     },
-    markdown, links, relations: meta.relations,
+    markdown, links, relations: meta.relations, connectToProject: meta.connect_to_project ?? true,
   };
 }
 
@@ -119,10 +119,10 @@ export class KnowledgeStore {
       const id = hash(`${edge.source}:${edge.type}:${edge.target}`).slice(0, 20);
       edges.set(id, { id, ...edge });
     };
-    for (const { node, links, relations } of next.values()) {
+    for (const { node, links, relations, connectToProject } of next.values()) {
       for (const projectId of node.projectIds) {
         if (next.get(projectId)?.node.kind === 'project') {
-          add({ source: node.id, target: projectId, type: 'member_of', status: 'explicit', reason: '笔记 projects 属性声明的项目归属', evidenceIds: [node.id] });
+          if (connectToProject) add({ source: node.id, target: projectId, type: 'member_of', status: 'explicit', reason: '笔记 projects 属性声明的项目归属', evidenceIds: [node.id] });
         } else diagnostics.push({ filePath: node.filePath, message: `未知项目：${projectId}` });
       }
       for (const link of links) {
@@ -251,7 +251,7 @@ export class KnowledgeStore {
     }
     const id = `draft-${randomUUID()}`;
     const filePath = path.join(directory, `${id}.md`);
-    const meta = stringifyYaml({ relatlas_schema: vaultSchemaVersion, relatlas_id: id, title: data.title, type: 'note', projects: data.projectIds, tags: ['AI草稿'] });
+    const meta = stringifyYaml({ relatlas_schema: vaultSchemaVersion, relatlas_id: id, title: data.title, type: 'note', projects: data.projectIds, tags: ['AI草稿'], ...(data.connectToProject !== undefined ? { connect_to_project: data.connectToProject } : {}) });
     await writeFile(filePath, `---\n${meta}---\n\n${data.markdown}\n`, { encoding: 'utf8', flag: 'wx' });
     await this.reload();
     return this.read(id);

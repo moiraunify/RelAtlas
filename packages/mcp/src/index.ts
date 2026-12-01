@@ -23,5 +23,5 @@ server.registerTool('read_note', { description: '按稳定 ID 读取笔记正文
 server.registerTool('get_project_graph', { description: '获取指定项目的经典图。', inputSchema: { projectId: z.string() }, annotations: readonly }, ({ projectId }) => call(`/graphs/classic?projectId=${encodeURIComponent(projectId)}`));
 server.registerTool('get_global_graph', { description: '获取唯一的项目级全局图及聚合关系依据。', annotations: readonly }, () => call('/graphs/global'));
 server.registerTool('get_geographic_graph', { description: '获取带来源的实体地点和地理关系；连线表示关系，不等于旅行路线。', inputSchema: { projectId: z.string().optional() }, annotations: readonly }, ({ projectId }) => call(`/graphs/geographic${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`));
-server.registerTool('create_draft', { description: '在 AI outputs/ 下新建唯一文件名的 Markdown 草稿，不覆盖已有笔记。', inputSchema: draftInputSchema.shape, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } }, input => call('/drafts', input));
+server.registerTool('create_draft', { description: '在 AI outputs/ 下新建唯一文件名的 Markdown 草稿，不覆盖已有笔记；connectToProject 默认为 true，false 保留项目归属但不自动连接中心。', inputSchema: draftInputSchema.shape, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } }, input => call('/drafts', input));
 await server.connect(new StdioServerTransport());
