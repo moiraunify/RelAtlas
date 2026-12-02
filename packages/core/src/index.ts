@@ -54,8 +54,18 @@ export function parseNote(raw: string, filePath: string): ParsedNote {
   };
 }
 
+function vaultReadFailure(relative: string, cause: unknown) {
+  const code = (cause as NodeJS.ErrnoException | undefined)?.code;
+  const error = new RelAtlasError('VAULT_READ_FAILED',
+    `无法读取 Vault 路径 ${relative}${code ? `（${code}）` : ''}，未提交新快照。请检查文件后重新索引。`, 503);
+  error.cause = cause;
+  return error;
+}
+
 async function markdownFiles(root: string, dir = root): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
+  const entries = await readdir(dir, { withFileTypes: true }).catch(error => {
+    throw vaultReadFailure(slash(path.relative(root, dir)) || '.', error);
+  });
   const files: string[] = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
@@ -117,16 +127,24 @@ export class KnowledgeStore {
   }
 
   private async buildSnapshot() {
+    const vault = await realpath(this.vaultPath).catch(error => { throw vaultReadFailure('.', error); });
     const next = new Map<string, ParsedNote>();
-    const diagnostics = await checkProjectRecovery(this.vaultPath);
+    const diagnostics = await checkProjectRecovery(vault);
     const blockedIds = new Set<string>();
-    for (const file of await markdownFiles(this.vaultPath)) {
-      const relative = slash(path.relative(this.vaultPath, file));
+    for (const file of await markdownFiles(vault)) {
+      const relative = slash(path.relative(vault, file));
+      let raw: string;
       try {
-        // Ignore links/junctions swapped in after directory discovery.
+        // Do not read entries that resolve outside this Vault.
         const actual = await realpath(file);
-        if (!isInside(await realpath(this.vaultPath), actual)) continue;
-        const parsed = parseNote(await readFile(file, 'utf8'), relative);
+        if (!isInside(vault, actual)) continue;
+        raw = await readFile(actual, 'utf8');
+      } catch (error) {
+        // A failed read (including a concurrent rename/delete) is not a confirmed absence.
+        throw vaultReadFailure(relative, error);
+      }
+      try {
+        const parsed = parseNote(raw, relative);
         if (blockedIds.has(parsed.node.id)) throw new Error(`重复 ID：${parsed.node.id}`);
         const existing = next.get(parsed.node.id);
         if (existing) {
