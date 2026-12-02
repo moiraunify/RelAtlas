@@ -100,6 +100,8 @@
 .project-submit{background:var(--ui-accent, #b4c8f5);color:var(--ui-on-accent, #13213a);font-weight:550}
 .project-submit:hover:enabled{background:var(--ui-accent-hover, #ccdafa)}
 .project-submit:disabled{opacity:.35}
+.index-rebuild{margin-inline-start:8px;padding:4px 8px;border:1px solid var(--ui-border, #35445b);border-radius:4px;background:var(--ui-surface, #0d141f);color:var(--ui-text, #adbbd0);font-size:inherit}
+.index-rebuild:disabled{opacity:.6}
 @media(max-width:600px){.projects-label{display:flex;justify-content:center;padding:0;margin-top:20px}.projects-label>.projects-label-title{display:none}.project-create-dialog{padding:22px}.project-type-option{padding:16px 12px}}
 
 /* Formula overflow stays within the reading panel. */

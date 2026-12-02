@@ -1,10 +1,26 @@
-import type { Diagnostic, Project, ProjectCreateInput } from '@relatlas/contracts';
+import type { Diagnostic, IndexSync, MutationReceipt, ProjectCreateInput, ProjectCreateResult } from '@relatlas/contracts';
 
-export type Status = { name: string; version: string; nodeCount: number; edgeCount: number; projectCount: number; revision: string; diagnostics: Diagnostic[]; demo: boolean };
+export type Status = {
+  name: string; version: string; nodeCount: number; edgeCount: number; projectCount: number;
+  revision: string; diagnostics: Diagnostic[]; demo: boolean;
+  sync?: IndexSync;
+};
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code: string, readonly receipt?: MutationReceipt) {
+    super(message);
+  }
+}
+
 async function request<T>(route: string, options: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1${route}`, options);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error?.message || `请求失败 ${response.status}`);
+  const data = await response.json().catch(() => {
+    throw new ApiError(`服务响应无法读取 (${response.status})`, response.status, 'INVALID_RESPONSE');
+  });
+  if (!response.ok) {
+    const error = data?.error;
+    throw new ApiError(error?.message || `请求失败 ${response.status}`, response.status, error?.code || 'REQUEST_FAILED', error?.receipt);
+  }
   return data;
 }
 
@@ -12,8 +28,12 @@ export function get<T>(route: string, signal?: AbortSignal) {
   return request<T>(route, { signal });
 }
 
+export function rebuildIndex() {
+  return request<Status>('/index/rebuild', { method: 'POST' });
+}
+
 export function createProject(input: ProjectCreateInput) {
-  return request<{ project: Project }>('/projects', {
+  return request<ProjectCreateResult>('/projects', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   });
 }
