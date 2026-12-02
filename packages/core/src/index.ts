@@ -6,14 +6,14 @@ import remarkParse from 'remark-parse';
 import { visit } from 'unist-util-visit';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
-  metadataSchema, draftInputSchema, vaultSchemaVersion, projectMutationSchema,
+  metadataSchema, draftInputSchema, vaultSchemaVersion, projectCreateSchema, projectMutationSchema,
   type Diagnostic, type DraftInput, type GeographicData, type GraphData,
   type KnowledgeNode, type KnowledgeEdge, type Project, type SearchHit,
-  type ProjectStatus, type ProjectAction, type ProjectMutationInput, type ProjectMutationResult,
+  type ProjectStatus, type ProjectAction, type ProjectCreateInput, type ProjectMutationInput, type ProjectMutationResult,
 } from '@relatlas/contracts';
 import { indexProjectionVersion, type IndexPersistence } from './persistence';
 import { RelAtlasError } from './errors';
-import { checkProjectRecovery, writeProjectStatus } from './project-files';
+import { checkProjectRecovery, writeNewProject, writeProjectStatus } from './project-files';
 export { RelAtlasError } from './errors';
 
 export { indexProjectionVersion, type IndexPersistence, type IndexSnapshot, type IndexStorageStatus } from './persistence';
@@ -46,6 +46,7 @@ export function parseNote(raw: string, filePath: string): ParsedNote {
       id: meta.relatlas_id, title: meta.title, kind: meta.type, projectIds: meta.projects,
       summary: meta.summary, tags: meta.tags, filePath, revision: hash(raw), demo: meta.demo,
       ...(meta.type === 'project' ? { projectStatus: meta.project_status ?? 'active' } : {}),
+      ...(meta.project_graph_type ? { graphType: meta.project_graph_type } : {}),
       ...(meta.location ? { location: meta.location } : {}),
     },
     markdown, links, relations: meta.relations, connectToProject: meta.connect_to_project ?? true,
@@ -252,6 +253,19 @@ export class KnowledgeStore {
     const node = this.notes.get(id)?.node;
     if (node?.kind !== 'project' || (!includeDeleted && node.projectStatus === 'deleted')) throw new RelAtlasError('NOT_FOUND', '项目不存在', 404);
     return node;
+  }
+
+  createProject(input: ProjectCreateInput): Promise<Project> {
+    const data = projectCreateSchema.parse(input);
+    return this.enqueue(async () => {
+      await checkProjectRecovery(this.vaultPath);
+      const id = await writeNewProject(this.vaultPath, data.title, data.graphType);
+      try { await this.rebuild(); }
+      catch { throw new RelAtlasError('INDEX_UPDATE_FAILED', `项目已写入 Projects/${id}.md，但索引更新失败。请重新索引并核对项目，不要重复创建。`, 503); }
+      const project = this.projects('all').find(p => p.id === id);
+      if (!project) throw new RelAtlasError('REVISION_CONFLICT', `新建项目 ${id} 未能被索引，请检查文件及 Vault 诊断。`, 409);
+      return project;
+    });
   }
 
   mutateProject(id: string, action: ProjectAction, input: ProjectMutationInput): Promise<ProjectMutationResult> {

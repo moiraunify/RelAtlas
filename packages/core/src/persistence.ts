@@ -1,7 +1,7 @@
 import type { Diagnostic, KnowledgeEdge, KnowledgeNode } from '@relatlas/contracts';
 
 // Bump when the meaning of a parsed snapshot changes, independently of SQL DDL.
-export const indexProjectionVersion = 3;
+export const indexProjectionVersion = 4;
 
 export type IndexSnapshot = {
   notes: { node: KnowledgeNode; markdown: string }[];

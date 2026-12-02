@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { link, lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { parseDocument } from 'yaml';
-import type { ProjectAction, ProjectStatus } from '@relatlas/contracts';
+import { parseDocument, stringify } from 'yaml';
+import { vaultSchemaVersion, type ProjectAction, type ProjectGraphType, type ProjectStatus } from '@relatlas/contracts';
 import { RelAtlasError } from './errors';
 
 const rootName = '.relatlas-project-operations';
@@ -43,6 +43,30 @@ export async function checkProjectRecovery(vaultPath: string) {
       throw error;
     }
   }
+}
+
+export async function writeNewProject(vaultPath: string, title: string, graphType: ProjectGraphType) {
+  const vault = await realpath(vaultPath);
+  const directory = path.join(vault, 'Projects');
+  await mkdir(directory, { recursive: true });
+  if (!(await lstat(directory)).isDirectory() || path.relative(directory, await realpath(directory)) !== '') {
+    throw new RelAtlasError('UNSAFE_PATH', '项目目录必须位于 Vault 内部，不能是链接', 403);
+  }
+  const id = `project-${randomUUID()}`;
+  const stage = path.join(directory, `.${id}.tmp`);
+  const yaml = stringify({
+    relatlas_schema: vaultSchemaVersion, relatlas_id: id, title, type: 'project',
+    projects: [], project_status: 'active', project_graph_type: graphType,
+  });
+  const staged = await open(stage, 'wx');
+  try {
+    try { await staged.writeFile(`---\n${yaml}---\n`, 'utf8'); }
+    finally { await staged.close(); }
+    await link(stage, path.join(directory, `${id}.md`)); // Publish a complete file without replacing an existing path.
+  } finally {
+    await rm(stage, { force: true });
+  }
+  return id;
 }
 
 export async function writeProjectStatus(vaultPath: string, filePath: string, expectedRevision: string, status: ProjectStatus, action: ProjectAction) {

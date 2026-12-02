@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
 import { RelAtlasError, type KnowledgeStore } from '@relatlas/core';
-import { draftInputSchema, projectStatusSchema, projectMutationSchema } from '@relatlas/contracts';
+import { draftInputSchema, projectStatusSchema, projectCreateSchema, projectMutationSchema } from '@relatlas/contracts';
 
 export function createServer(store: KnowledgeStore, webRoot?: string) {
   const app = Fastify({ logger: false, bodyLimit: 150_000 });
@@ -31,6 +31,10 @@ export function createServer(store: KnowledgeStore, webRoot?: string) {
   app.get('/api/v1/projects', async request => {
     const { status } = z.object({ status: z.union([projectStatusSchema, z.literal('all')]).default('active') }).parse(request.query);
     return { projects: store.projects(status) };
+  });
+  app.post('/api/v1/projects', async (request, reply) => {
+    const project = await store.createProject(projectCreateSchema.parse(request.body));
+    return reply.code(201).send({ project });
   });
   for (const action of ['archive', 'restore', 'delete'] as const) {
     app.route({ method: action === 'delete' ? 'DELETE' : 'POST', url: `/api/v1/projects/:id${action === 'delete' ? '' : `/${action}`}`,

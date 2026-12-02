@@ -102,6 +102,13 @@ export const indexMigrations: readonly Migration[] = [{
       CHECK (project_status IN ('active', 'archived', 'deleted') AND (project_status = 'active' OR kind = 'project'));
     CREATE INDEX nodes_project_status ON nodes(kind, project_status);
   `,
+}, {
+  version: 3,
+  name: 'project-graph-type',
+  sql: `
+    ALTER TABLE nodes ADD COLUMN project_graph_type TEXT
+      CHECK (project_graph_type IS NULL OR (kind = 'project' AND project_graph_type IN ('classic', 'geographic')));
+  `,
 }];
 
 export const indexSchemaVersion = indexMigrations.length;

@@ -8,6 +8,13 @@ export const vaultSchemaVersion = 2;
 export const projectStatuses = ['active', 'archived', 'deleted'] as const;
 export const projectStatusSchema = z.enum(projectStatuses);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
+export const projectGraphTypeSchema = z.enum(['classic', 'geographic']);
+export type ProjectGraphType = z.infer<typeof projectGraphTypeSchema>;
+export const projectCreateSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  graphType: projectGraphTypeSchema.default('classic'),
+}).strict();
+export type ProjectCreateInput = z.input<typeof projectCreateSchema>;
 export const projectMutationSchema = z.object({ expectedRevision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 export type ProjectMutationInput = z.infer<typeof projectMutationSchema>;
 export type ProjectAction = 'archive' | 'delete' | 'restore';
@@ -31,6 +38,7 @@ export const metadataSchema = z.object({
   tags: z.array(z.string()).default([]),
   demo: z.boolean().default(false),
   project_status: projectStatusSchema.optional(),
+  project_graph_type: projectGraphTypeSchema.optional(),
   relations: z.array(relationSchema).default([]),
   location: z.object({
     lat: z.number().min(-90).max(90),
@@ -40,6 +48,9 @@ export const metadataSchema = z.object({
 }).superRefine((meta, ctx) => {
   if (meta.project_status !== undefined && (meta.type !== 'project' || meta.relatlas_schema !== 2)) {
     ctx.addIssue({ code: 'custom', path: ['project_status'], message: '项目状态仅可用于 relatlas_schema: 2 的 project 文件' });
+  }
+  if (meta.project_graph_type !== undefined && (meta.type !== 'project' || meta.relatlas_schema !== 2)) {
+    ctx.addIssue({ code: 'custom', path: ['project_graph_type'], message: '项目图类型仅可用于 relatlas_schema: 2 的 project 文件' });
   }
 });
 
@@ -54,6 +65,7 @@ export type KnowledgeNode = {
   revision: string;
   demo: boolean;
   projectStatus?: ProjectStatus;
+  graphType?: ProjectGraphType;
   location?: { lat: number; lng: number; precision: 'city' | 'region' | 'country' | 'exact' };
 };
 
