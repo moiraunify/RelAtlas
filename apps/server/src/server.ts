@@ -65,7 +65,7 @@ export function createServer(store: KnowledgeStore, webRoot?: string) {
   });
   app.post('/api/v1/drafts', async (request, reply) => {
     const result = await store.createDraft(draftInputSchema.parse(request.body));
-    return reply.code(201).send(result);
+    return reply.code(result.receipt.replayed ? 200 : 201).send(result);
   });
   if (webRoot && existsSync(path.join(webRoot, 'index.html'))) {
     app.register(fastifyStatic, {

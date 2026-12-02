@@ -10,10 +10,11 @@ export const projectStatusSchema = z.enum(projectStatuses);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
 export const projectGraphTypeSchema = z.enum(['classic', 'geographic']);
 export type ProjectGraphType = z.infer<typeof projectGraphTypeSchema>;
+const creationRequestIdSchema = z.uuid().transform(id => id.toLowerCase()).optional();
 export const projectCreateSchema = z.object({
   title: z.string().trim().min(1).max(160),
   graphType: projectGraphTypeSchema.default('classic'),
-  requestId: z.uuid().transform(id => id.toLowerCase()).optional(),
+  requestId: creationRequestIdSchema,
 }).strict();
 export type ProjectCreateInput = z.input<typeof projectCreateSchema>;
 export const projectMutationSchema = z.object({ expectedRevision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
@@ -85,6 +86,7 @@ export type Project = KnowledgeNode & { nodeCount: number };
 export type MutationReceipt = {
   operationId?: string;
   projectId?: string;
+  noteId?: string;
   fileEffect: 'not_applied' | 'published' | 'unknown';
   projection: 'unchanged' | 'pending' | 'current' | 'unknown';
   candidateRevision?: string;
@@ -116,6 +118,7 @@ export const draftInputSchema = z.object({
   markdown: z.string().min(1).max(100_000),
   projectIds: z.array(z.string()).min(1).max(20),
   connectToProject: z.boolean().optional(),
+  requestId: creationRequestIdSchema,
 });
 export type DraftInput = z.infer<typeof draftInputSchema>;
 
