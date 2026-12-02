@@ -10,9 +10,11 @@ export const projectStatusSchema = z.enum(projectStatuses);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
 export const projectGraphTypeSchema = z.enum(['classic', 'geographic']);
 export type ProjectGraphType = z.infer<typeof projectGraphTypeSchema>;
+const creationRequestIdSchema = z.uuid().transform(id => id.toLowerCase()).optional();
 export const projectCreateSchema = z.object({
   title: z.string().trim().min(1).max(160),
   graphType: projectGraphTypeSchema.default('classic'),
+  requestId: creationRequestIdSchema,
 }).strict();
 export type ProjectCreateInput = z.input<typeof projectCreateSchema>;
 export const projectMutationSchema = z.object({ expectedRevision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
@@ -81,9 +83,29 @@ export type KnowledgeEdge = {
 
 export type GraphData = { nodes: KnowledgeNode[]; edges: KnowledgeEdge[]; revision: string };
 export type Project = KnowledgeNode & { nodeCount: number };
+export type MutationReceipt = {
+  operationId?: string;
+  projectId?: string;
+  noteId?: string;
+  fileEffect: 'not_applied' | 'published' | 'unknown';
+  projection: 'unchanged' | 'pending' | 'current' | 'unknown';
+  candidateRevision?: string;
+  currentRevision?: string;
+  recoveryPath?: string;
+  conflict?: boolean;
+  recoveryRequired?: boolean;
+  journalPending?: boolean;
+  cleanupPending?: boolean;
+  replayed?: boolean;
+};
+export type ProjectCreateResult = { project: Project; receipt: MutationReceipt };
+export type IndexSync = {
+  state: 'current' | 'stale' | 'unavailable';
+  error?: { code: string; message: string; receipt?: MutationReceipt };
+};
 export type ProjectMutationResult = {
   project: Project;
-  operation: { id: string | null; action: ProjectAction; changed: boolean; previousRevision: string; revision: string; recoveryPath: string | null };
+  operation: { id: string | null; action: ProjectAction; changed: boolean; previousRevision: string; revision: string; recoveryPath: string | null; receipt: MutationReceipt };
 };
 export type Diagnostic = { filePath: string; message: string };
 export type GeoMarker = { id: string; entityId: string; placeId: string; title: string; placeTitle: string; lat: number; lng: number; precision: string; reason: string; edgeId: string };
@@ -96,6 +118,7 @@ export const draftInputSchema = z.object({
   markdown: z.string().min(1).max(100_000),
   projectIds: z.array(z.string()).min(1).max(20),
   connectToProject: z.boolean().optional(),
+  requestId: creationRequestIdSchema,
 });
 export type DraftInput = z.infer<typeof draftInputSchema>;
 

@@ -21,20 +21,32 @@ export function createServer(store: KnowledgeStore, webRoot?: string) {
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError) return reply.code(400).send({ error: { code: 'INVALID_INPUT', message: error.issues.map(i => i.message).join('; ') } });
-    if (error instanceof RelAtlasError) return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
+    if (error instanceof RelAtlasError) return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message, ...(error.receipt && { receipt: error.receipt }) } });
     const statusCode = (error as { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) return reply.code(statusCode).send({ error: { code: 'BAD_REQUEST', message: '请求格式不正确' } });
     app.log.error(error);
     return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: '内部错误，请检查服务日志' } });
   });
+  app.addHook('preHandler', async request => {
+    const route = request.routeOptions.url;
+    if (route?.startsWith('/api/v1/') && route !== '/api/v1/status' && route !== '/api/v1/index/rebuild') store.requireSnapshot();
+  });
   app.get('/api/v1/status', async () => ({ name: 'RelAtlas', version: '0.1.0', ...store.status() }));
+  app.post('/api/v1/index/rebuild', async () => {
+    try { await store.reload(); }
+    catch (error) {
+      if (error instanceof RelAtlasError) throw error;
+      throw new RelAtlasError('INDEX_UPDATE_FAILED', '无法更新知识索引，请检查服务日志。', 503);
+    }
+    return { name: 'RelAtlas', version: '0.1.0', ...store.status() };
+  });
   app.get('/api/v1/projects', async request => {
     const { status } = z.object({ status: z.union([projectStatusSchema, z.literal('all')]).default('active') }).parse(request.query);
     return { projects: store.projects(status) };
   });
   app.post('/api/v1/projects', async (request, reply) => {
-    const project = await store.createProject(projectCreateSchema.parse(request.body));
-    return reply.code(201).send({ project });
+    const result = await store.createProject(projectCreateSchema.parse(request.body));
+    return reply.code(result.receipt.replayed ? 200 : 201).send(result);
   });
   for (const action of ['archive', 'restore', 'delete'] as const) {
     app.route({ method: action === 'delete' ? 'DELETE' : 'POST', url: `/api/v1/projects/:id${action === 'delete' ? '' : `/${action}`}`,
@@ -53,7 +65,7 @@ export function createServer(store: KnowledgeStore, webRoot?: string) {
   });
   app.post('/api/v1/drafts', async (request, reply) => {
     const result = await store.createDraft(draftInputSchema.parse(request.body));
-    return reply.code(201).send(result);
+    return reply.code(result.receipt.replayed ? 200 : 201).send(result);
   });
   if (webRoot && existsSync(path.join(webRoot, 'index.html'))) {
     app.register(fastifyStatic, {

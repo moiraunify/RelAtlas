@@ -1,19 +1,20 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { visit } from 'unist-util-visit';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { parse as parseYaml } from 'yaml';
 import {
-  metadataSchema, draftInputSchema, vaultSchemaVersion, projectCreateSchema, projectMutationSchema,
+  metadataSchema, draftInputSchema, projectCreateSchema, projectMutationSchema,
   type Diagnostic, type DraftInput, type GeographicData, type GraphData,
   type KnowledgeNode, type KnowledgeEdge, type Project, type SearchHit,
-  type ProjectStatus, type ProjectAction, type ProjectCreateInput, type ProjectMutationInput, type ProjectMutationResult,
+  type ProjectStatus, type ProjectAction, type ProjectCreateInput, type ProjectCreateResult,
+  type ProjectMutationInput, type ProjectMutationResult, type MutationReceipt, type IndexSync,
 } from '@relatlas/contracts';
 import { indexProjectionVersion, type IndexPersistence } from './persistence';
 import { RelAtlasError } from './errors';
-import { checkProjectRecovery, writeNewProject, writeProjectStatus } from './project-files';
+import { checkProjectRecovery, writeNewDraft, writeNewProject, writeProjectStatus } from './project-files';
 export { RelAtlasError } from './errors';
 
 export { indexProjectionVersion, type IndexPersistence, type IndexSnapshot, type IndexStorageStatus } from './persistence';
@@ -53,8 +54,18 @@ export function parseNote(raw: string, filePath: string): ParsedNote {
   };
 }
 
+function vaultReadFailure(relative: string, cause: unknown) {
+  const code = (cause as NodeJS.ErrnoException | undefined)?.code;
+  const error = new RelAtlasError('VAULT_READ_FAILED',
+    `无法读取 Vault 路径 ${relative}${code ? `（${code}）` : ''}，未提交新快照。请检查文件后重新索引。`, 503);
+  error.cause = cause;
+  return error;
+}
+
 async function markdownFiles(root: string, dir = root): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
+  const entries = await readdir(dir, { withFileTypes: true }).catch(error => {
+    throw vaultReadFailure(slash(path.relative(root, dir)) || '.', error);
+  });
   const files: string[] = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
@@ -71,6 +82,9 @@ export class KnowledgeStore {
   private diagnostics: Diagnostic[] = [];
   private revision = '';
   private reloadQueue: Promise<void> = Promise.resolve();
+  private indexGeneration = 0;
+  private indexedGeneration = 0;
+  private indexError?: NonNullable<IndexSync['error']>;
   constructor(public readonly vaultPath: string, private readonly index?: IndexPersistence) {}
 
   reload(): Promise<void> {
@@ -85,18 +99,52 @@ export class KnowledgeStore {
 
   whenIdle(): Promise<void> { return this.reloadQueue; }
 
+  markIndexStale() { this.indexGeneration++; }
+
+  private indexSync(): IndexSync {
+    const state = !this.revision ? 'unavailable' : this.indexedGeneration !== this.indexGeneration || this.indexError ? 'stale' : 'current';
+    return { state, ...(this.indexError && { error: this.indexError }) };
+  }
+
+  requireSnapshot() {
+    if (this.revision) return;
+    const error = this.indexError;
+    throw new RelAtlasError(error?.code ?? 'INDEX_UNAVAILABLE', error?.message ?? '尚无可用的知识索引，请重新索引。', 503, error?.receipt);
+  }
+
   private async rebuild() {
-    await checkProjectRecovery(this.vaultPath);
+    const generation = this.indexGeneration;
+    try {
+      await this.buildSnapshot();
+      this.indexedGeneration = generation;
+      this.indexError = undefined;
+    } catch (error) {
+      this.indexError = error instanceof RelAtlasError
+        ? { code: error.code, message: error.message, ...(error.receipt && { receipt: error.receipt }) }
+        : { code: 'INDEX_UPDATE_FAILED', message: '无法更新知识索引，请检查服务日志并重新索引。' };
+      throw error;
+    }
+  }
+
+  private async buildSnapshot() {
+    const vault = await realpath(this.vaultPath).catch(error => { throw vaultReadFailure('.', error); });
     const next = new Map<string, ParsedNote>();
-    const diagnostics: Diagnostic[] = [];
+    const diagnostics = await checkProjectRecovery(vault);
     const blockedIds = new Set<string>();
-    for (const file of await markdownFiles(this.vaultPath)) {
-      const relative = slash(path.relative(this.vaultPath, file));
+    for (const file of await markdownFiles(vault)) {
+      const relative = slash(path.relative(vault, file));
+      let raw: string;
       try {
-        // Ignore links/junctions swapped in after directory discovery.
+        // Do not read entries that resolve outside this Vault.
         const actual = await realpath(file);
-        if (!isInside(await realpath(this.vaultPath), actual)) continue;
-        const parsed = parseNote(await readFile(file, 'utf8'), relative);
+        if (!isInside(vault, actual)) continue;
+        raw = await readFile(actual, 'utf8');
+      } catch (error) {
+        // A failed read (including a concurrent rename/delete) is not a confirmed absence.
+        throw vaultReadFailure(relative, error);
+      }
+      try {
+        const parsed = parseNote(raw, relative);
         if (blockedIds.has(parsed.node.id)) throw new Error(`重复 ID：${parsed.node.id}`);
         const existing = next.get(parsed.node.id);
         if (existing) {
@@ -169,7 +217,7 @@ export class KnowledgeStore {
     return { revision: this.revision, nodeCount: [...this.notes.values()].filter(n => n.node.projectStatus !== 'deleted').length, edgeCount: this.edges.length,
       projectCount: this.projects().length, diagnostics: this.diagnostics,
       demo: [...this.notes.values()].some(n => n.node.demo),
-      index: this.index?.status() ?? { engine: 'memory' as const } };
+      index: this.index?.status() ?? { engine: 'memory' as const }, sync: this.indexSync() };
   }
 
   projects(status: ProjectStatus | 'all' = 'active'): Project[] {
@@ -255,17 +303,61 @@ export class KnowledgeStore {
     return node;
   }
 
-  createProject(input: ProjectCreateInput): Promise<Project> {
+  createProject(input: ProjectCreateInput): Promise<ProjectCreateResult> {
     const data = projectCreateSchema.parse(input);
     return this.enqueue(async () => {
-      await checkProjectRecovery(this.vaultPath);
-      const id = await writeNewProject(this.vaultPath, data.title, data.graphType);
-      try { await this.rebuild(); }
-      catch { throw new RelAtlasError('INDEX_UPDATE_FAILED', `项目已写入 Projects/${id}.md，但索引更新失败。请重新索引并核对项目，不要重复创建。`, 503); }
+      try { await checkProjectRecovery(this.vaultPath, false); }
+      catch (error) {
+        this.markIndexStale();
+        if (error instanceof RelAtlasError) this.indexError = { code: error.code, message: error.message, ...(error.receipt && { receipt: error.receipt }) };
+        throw error;
+      }
+      const { id, receipt, finish } = await this.runFileWrite(() => writeNewProject(this.vaultPath, data.title, data.graphType, data.requestId));
+      await this.commitWriteProjection(receipt);
       const project = this.projects('all').find(p => p.id === id);
-      if (!project) throw new RelAtlasError('REVISION_CONFLICT', `新建项目 ${id} 未能被索引，请检查文件及 Vault 诊断。`, 409);
-      return project;
+      if (!project || (!receipt.replayed && project.revision !== receipt.candidateRevision)) {
+        throw new RelAtlasError('REVISION_CONFLICT', '项目文件已变化，请重新读取项目和 Vault 诊断。', 409, { ...receipt, conflict: true });
+      }
+      if (project.revision === receipt.candidateRevision) await this.finishWrite(receipt, finish);
+      return { project, receipt };
     });
+  }
+
+  private async reconcileWriteProjection(receipt: MutationReceipt) {
+    this.markIndexStale();
+    await this.rebuild();
+    const id = receipt.noteId ?? receipt.projectId;
+    const current = id ? this.notes.get(id)?.node : undefined;
+    receipt.projection = current ? 'current' : 'unknown';
+    delete receipt.currentRevision;
+    if (current) receipt.currentRevision = current.revision;
+  }
+
+  private async commitWriteProjection(receipt: MutationReceipt) {
+    try { await this.reconcileWriteProjection(receipt); }
+    catch (error) {
+      if (error instanceof RelAtlasError && error.receipt?.recoveryRequired) receipt.recoveryRequired = true;
+      const kind = receipt.noteId ? '草稿' : '项目';
+      throw new RelAtlasError('INDEX_UPDATE_FAILED', `${kind}文件已发布，但索引未更新。请重新索引并核对，不要重复写入。`, 503, receipt);
+    }
+  }
+
+  private async runFileWrite<T>(write: () => Promise<T>) {
+    try { return await write(); }
+    catch (error) {
+      if (error instanceof RelAtlasError && error.receipt && (error.receipt.fileEffect !== 'not_applied'
+        || error.receipt.recoveryRequired || error.code === 'REVISION_CONFLICT')) {
+        // Reconcile an external change or partial write; never replay the mutation here.
+        try { await this.reconcileWriteProjection(error.receipt); } catch { /* Keep the original write failure and stale index health. */ }
+      }
+      throw error;
+    }
+  }
+
+  private async finishWrite(receipt: MutationReceipt, finish?: (state: 'indexed') => Promise<void>) {
+    if (!finish) return;
+    try { await finish('indexed'); delete receipt.journalPending; }
+    catch { receipt.journalPending = true; }
   }
 
   mutateProject(id: string, action: ProjectAction, input: ProjectMutationInput): Promise<ProjectMutationResult> {
@@ -273,39 +365,46 @@ export class KnowledgeStore {
     return this.enqueue(async () => {
       await this.rebuild(); // Include external moves, duplicate IDs and file edits.
       const node = this.requireProject(id, true);
-      if (node.revision !== expectedRevision) throw new RelAtlasError('REVISION_CONFLICT', '项目版本已变化，请重新读取后重试', 409);
+      const unchanged: MutationReceipt = { projectId: id, fileEffect: 'not_applied', projection: 'unchanged', currentRevision: node.revision };
+      if (node.revision !== expectedRevision) throw new RelAtlasError('REVISION_CONFLICT', '项目版本已变化，请重新读取后重试', 409, { ...unchanged, conflict: true });
       const status: ProjectStatus = action === 'archive' ? 'archived' : action === 'delete' ? 'deleted' : 'active';
-      if (node.projectStatus === 'deleted' && action === 'archive') throw new RelAtlasError('INVALID_PROJECT_STATE', '已删除项目须先恢复', 409);
-      const operation = node.projectStatus === status ? null : await writeProjectStatus(this.vaultPath, node.filePath, expectedRevision, status, action);
-      if (operation) {
-        try { await this.rebuild(); await operation.finish('indexed'); }
-        catch { throw new RelAtlasError('INDEX_UPDATE_FAILED', `项目文件已更新，但索引或记录未完成；请重新索引。操作：${operation.id}，恢复资料：${operation.recoveryPath}`, 503); }
-      }
+      if (node.projectStatus === 'deleted' && action === 'archive') throw new RelAtlasError('INVALID_PROJECT_STATE', '已删除项目须先恢复', 409, unchanged);
+      const operation = node.projectStatus === status ? null : await this.runFileWrite(() => writeProjectStatus(this.vaultPath, node.filePath, expectedRevision, status, action, id));
+      const receipt = operation?.receipt ?? unchanged;
+      if (operation) await this.commitWriteProjection(receipt);
       const project = this.projects('all').find(p => p.id === id);
       if (!project || project.projectStatus !== status || (operation && project.revision !== operation.revision)) {
-        throw new RelAtlasError('REVISION_CONFLICT', `项目在更新后再次改变，请重新读取；恢复资料：${operation?.recoveryPath ?? '无新增操作'}`, 409);
+        throw new RelAtlasError('REVISION_CONFLICT', '项目在更新后再次改变，请重新读取。', 409, { ...receipt, conflict: true });
       }
-      return { project, operation: { id: operation?.id ?? null, action, changed: operation !== null, previousRevision: expectedRevision, revision: project.revision, recoveryPath: operation?.recoveryPath ?? null } };
+      await this.finishWrite(receipt, operation?.finish);
+      return { project, operation: { id: operation?.id ?? null, action, changed: operation !== null, previousRevision: expectedRevision, revision: project.revision, recoveryPath: operation?.recoveryPath ?? null, receipt } };
     });
   }
 
-  createDraft(input: DraftInput) { return this.enqueue(() => this.writeDraft(input)); }
-
-  private async writeDraft(input: DraftInput) {
-    await this.rebuild();
+  createDraft(input: DraftInput) {
     const data = draftInputSchema.parse(input);
-    for (const id of data.projectIds) if (this.notes.get(id)?.node.kind !== 'project' || this.notes.get(id)?.node.projectStatus !== 'active') throw new RelAtlasError('INVALID_PROJECT', `项目不存在或已归档/删除：${id}`);
-    const directory = path.join(this.vaultPath, 'AI outputs');
-    await mkdir(directory, { recursive: true });
-    if (!isInside(await realpath(this.vaultPath), await realpath(directory)) || (await lstat(directory)).isSymbolicLink()) {
-      throw new RelAtlasError('UNSAFE_PATH', '草稿目录必须位于 Vault 内部', 403);
-    }
-    const id = `draft-${randomUUID()}`;
-    const filePath = path.join(directory, `${id}.md`);
-    const meta = stringifyYaml({ relatlas_schema: vaultSchemaVersion, relatlas_id: id, title: data.title, type: 'note', projects: data.projectIds, tags: ['AI草稿'], ...(data.connectToProject !== undefined ? { connect_to_project: data.connectToProject } : {}) });
-    await writeFile(filePath, `---\n${meta}---\n\n${data.markdown}\n`, { encoding: 'utf8', flag: 'wx' });
-    await this.rebuild();
-    return this.read(id);
+    return this.enqueue(async () => {
+      const { id, receipt, finish } = await this.runFileWrite(() => writeNewDraft(this.vaultPath, data, async () => {
+        try { await this.rebuild(); }
+        catch (error) {
+          if (error instanceof RelAtlasError) throw error;
+          throw new RelAtlasError('INDEX_UPDATE_FAILED', '索引未能更新，草稿尚未发布。', 503);
+        }
+        for (const projectId of data.projectIds) {
+          const node = this.notes.get(projectId)?.node;
+          if (node?.kind !== 'project' || node.projectStatus !== 'active') {
+            throw new RelAtlasError('INVALID_PROJECT', `项目不存在或已归档/删除：${projectId}`);
+          }
+        }
+      }));
+      await this.commitWriteProjection(receipt);
+      const node = this.notes.get(id)?.node;
+      if (node?.kind !== 'note' || (!receipt.replayed && node.revision !== receipt.candidateRevision)) {
+        throw new RelAtlasError('REVISION_CONFLICT', '草稿文件已变化或未被索引，请核对草稿，不要重复写入。', 409, { ...receipt, conflict: true });
+      }
+      if (node.revision === receipt.candidateRevision) await this.finishWrite(receipt, finish);
+      return { ...this.read(id), receipt };
+    });
   }
 }
 

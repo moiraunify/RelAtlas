@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { MathTitle } from './MathTitle';
 import { kindLabels, type GeographicData, type GraphData, type KnowledgeEdge, type KnowledgeNode, type Project, type ProjectGraphType, type SearchHit } from '@relatlas/contracts';
-import { createProject as saveProject, get, type Status } from './api';
+import { ApiError, createProject as saveProject, get, rebuildIndex, type Status } from './api';
 import { loadLand } from './land/load';
 import { CanvasBoundary } from './CanvasBoundary';
 import { ProjectCreateDialog } from './ProjectCreateDialog';
@@ -40,7 +40,7 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const projectRefresh = useRef<AbortController | null>(null);
   const [creatingProject, setCreatingProject] = useState(false);
-  const [projectId, setProjectId] = useState('relatlas');
+  const [projectId, setProjectId] = useState('');
   const [status, setStatus] = useState<Status | null>(null);
   // Keep one classic scene (the most recent project) and one global scene.
   const [classicGraph, setClassicGraph] = useState<{ projectId: string; data: GraphData } | null>(null);
@@ -52,6 +52,9 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>('welcome');
   const [detail, setDetail] = useState<NoteDetail | null>(null);
   const [error, setError] = useState('');
+  const [viewNotice, setViewNotice] = useState('');
+  const [rebuilding, setRebuilding] = useState(false);
+  const [rebuildError, setRebuildError] = useState('');
   const [graphLoading, setGraphLoading] = useState(true);
   const [viewModules, setViewModules] = useState<ViewModules>({});
   const [viewModuleError, setViewModuleError] = useState(false);
@@ -66,6 +69,8 @@ export function App() {
   const viewport = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const revision = status?.revision;
+  const sync = status?.sync;
+  const syncLabel = sync?.state === 'stale' ? '索引滞后' : sync?.state === 'unavailable' ? '索引不可用' : '';
   const activeProjectId = view === 'classic' ? projectId : view === 'geographic' ? worldProjectId : null;
   const geo = geoCache?.projectId === worldProjectId ? geoCache.data : null;
   const globeData = geoCache?.data;
@@ -89,12 +94,21 @@ export function App() {
     projectRefresh.current?.abort();
     const controller = new AbortController();
     projectRefresh.current = controller;
-    try {
-      const [next, projectData] = await Promise.all([get<Status>('/status', controller.signal), get<{ projects: Project[] }>('/projects', controller.signal)]);
-      if (controller.signal.aborted) return;
-      setStatus(next); setProjects(projectData.projects); setError('');
-      setProjectId(current => projectData.projects.some(p => p.id === current) ? current : projectData.projects[0]?.id ?? '');
-    } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '连接失败'); }
+    const [next, projectData] = await Promise.allSettled([get<Status>('/status', controller.signal), get<{ projects: Project[] }>('/projects', controller.signal)]);
+    if (controller.signal.aborted) return;
+    if (next.status === 'fulfilled') {
+      setStatus(next.value);
+      if (next.value.sync?.state === 'current') setRebuildError('');
+    }
+    if (projectData.status === 'fulfilled') {
+      const available = projectData.value.projects;
+      setProjects(available);
+      // The active list excludes archives. Keep a selected project until its scoped API confirms that it is gone.
+      setProjectId(current => current || available.find(project => project.id === 'relatlas')?.id || available[0]?.id || '');
+    }
+    const failure = next.status === 'rejected' ? next.reason : projectData.status === 'rejected' ? projectData.reason : null;
+    setError(next.status === 'fulfilled' && next.value.sync?.state === 'unavailable'
+      ? '' : failure instanceof Error ? failure.message : failure ? '连接失败' : '');
   }, []);
 
   useEffect(() => {
@@ -122,14 +136,35 @@ export function App() {
       }
       loadedRevisions.current.set(route, data.revision);
       setError('');
-    }).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setGraphLoading(false); });
+    }).catch(e => {
+      if (controller.signal.aborted) return;
+      const scope = view === 'classic' ? projectId : view === 'geographic' ? worldProjectId : null;
+      if (scope && e instanceof ApiError && e.status === 404 && e.code === 'NOT_FOUND') {
+        loadedRevisions.current.delete(`/graphs/classic?projectId=${encodeURIComponent(scope)}`);
+        loadedRevisions.current.delete(`/graphs/geographic?projectId=${encodeURIComponent(scope)}`);
+        setClassicGraph(current => current?.projectId === scope ? null : current);
+        setGeoCache(current => current?.projectId === scope ? null : current);
+        setSelectedId(null); setDetail(null);
+        setProjectId(current => current === scope ? '' : current);
+        setWorldProjectId(null); setView('global'); setError('');
+        setViewNotice('该项目已删除或不存在，已返回全局视图。');
+      } else {
+        setError(e instanceof Error ? e.message : '读取图谱失败');
+      }
+    }).finally(() => { if (!controller.signal.aborted) setGraphLoading(false); });
     return () => controller.abort();
   }, [view, projectId, worldProjectId, revision]);
 
   useEffect(() => {
     setDetail(null); if (!selectedId || !revision) return;
     const controller = new AbortController();
-    void get<NoteDetail>(`/nodes/${encodeURIComponent(selectedId)}`, controller.signal).then(setDetail).catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    void get<NoteDetail>(`/nodes/${encodeURIComponent(selectedId)}`, controller.signal).then(next => {
+      if (!controller.signal.aborted) setDetail(next);
+    }).catch(e => {
+      if (controller.signal.aborted) return;
+      if (e instanceof ApiError && e.status === 404 && e.code === 'NOT_FOUND') { setSelectedId(null); return; }
+      setError(e instanceof Error ? e.message : '读取知识详情失败');
+    });
     return () => controller.abort();
   }, [selectedId, revision]);
 
@@ -155,12 +190,14 @@ export function App() {
   }, [creatingProject, settingsOpen]);
 
   const select = useCallback((id: string) => setSelectedId(id), []);
-  const currentProject = projects.find(p => p.id === activeProjectId);
+  const currentProject = projects.find(p => p.id === activeProjectId)
+    ?? (detail?.node.kind === 'project' && detail.node.id === activeProjectId ? detail.node : undefined);
   const info = viewInfo[view];
   const { GraphView, GlobeView } = viewModules;
   const moduleFallback = <div className="canvas-fallback">{viewModuleError ? '三维引擎载入失败，请刷新页面重试。' : '正在载入三维引擎…'}</div>;
   let canvasContent: ReactNode;
-  if (graphLoading && !(view === 'geographic' ? geo : graph)) canvasContent = <div className="canvas-fallback">正在读取知识图谱…</div>;
+  if (!revision && sync?.state === 'unavailable') canvasContent = <div className="canvas-fallback">当前没有可用的索引。</div>;
+  else if (graphLoading && !(view === 'geographic' ? geo : graph)) canvasContent = <div className="canvas-fallback">正在读取知识图谱…</div>;
   else if (view === 'geographic' && geo) canvasContent = GlobeView ? null : moduleFallback;
   else if (graph) canvasContent = GraphView ? null : moduleFallback;
   else canvasContent = <div className="canvas-fallback"><FolderClosed /><h3>还没有项目</h3><p>点击项目旁的加号，开始创建项目。</p></div>;
@@ -171,21 +208,33 @@ export function App() {
     const next = graphType ?? projects.find(project => project.id === id)?.graphType ?? 'classic';
     preloadView(next);
     if (view !== next || activeProjectId !== id) setGraphLoading(true);
-    setProjectId(id); setWorldProjectId(next === 'geographic' ? id : null); setView(next); setSelectedId(selected);
+    setProjectId(id); setWorldProjectId(next === 'geographic' ? id : null); setView(next); setSelectedId(selected); setViewNotice('');
   }
   function switchView(next: View) {
     preloadView(next);
     // A prefetched module can resolve before the request effect; do not mount it with stale data.
     if (next !== view || (next === 'geographic' && worldProjectId)) setGraphLoading(true);
     if (next === 'geographic') setWorldProjectId(null);
-    setView(next); setSelectedId(null);
+    if (next === 'classic' && !projectId) setProjectId(projects[0]?.id ?? '');
+    setView(next); setSelectedId(null); setViewNotice('');
   }
-  async function createProject(title: string, graphType: ProjectGraphType) {
-    const { project } = await saveProject({ title, graphType });
-    setProjects(current => [...current.filter(item => item.id !== project.id), project]);
-    openProject(project.id, project.id, project.graphType);
-    setCreatingProject(false);
-    void refreshProjects();
+  async function createProject(title: string, graphType: ProjectGraphType, requestId: string) {
+    try {
+      const { project } = await saveProject({ title, graphType, requestId });
+      if (!project.projectStatus || project.projectStatus === 'active') {
+        setProjects(current => [...current.filter(item => item.id !== project.id), project]);
+      }
+      openProject(project.id, project.id, project.graphType);
+      setCreatingProject(false);
+    } finally {
+      void refreshProjects();
+    }
+  }
+  async function reconcileIndex() {
+    setRebuilding(true); setRebuildError('');
+    try { await rebuildIndex(); }
+    catch (e) { setRebuildError(e instanceof Error ? e.message : '重新索引失败'); }
+    finally { await refreshProjects(); setRebuilding(false); }
   }
 
   return <div className={`app-shell${sidebar.resizing ? ' sidebar-resizing' : ''}`} style={{ '--sidebar-preferred-width': `${sidebar.width}px` } as CSSProperties}>
@@ -208,6 +257,8 @@ export function App() {
       <header className="topbar"><div className="breadcrumb">Personal Space<ChevronRight size={13} /><strong><MathTitle text={currentProject?.title || info.title} /></strong></div><div className="search-container"><Search size={15} /><input ref={input} aria-label="搜索知识库" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索你的知识" /><kbd>Ctrl K</kbd>{search && <button className="icon-button" aria-label="清空搜索" onClick={() => setSearch('')}><X size={13} /></button>}{search.trim() && <div className="search-results"><div className="search-caption">全文检索 · {hits.length} 条结果</div>{searchError ? <p>{searchError}</p> : hits.length ? hits.map(hit => <button key={hit.node.id} onClick={() => { openProject(hit.node.kind === 'project' ? hit.node.id : hit.node.projectIds[0] || projectId, hit.node.id, hit.node.graphType); setSearch(''); }}><FileText size={15} /><span><strong><MathTitle text={hit.node.title} /></strong><small>{hit.node.summary || hit.node.filePath}</small></span><span className="result-kind">{kindLabels[hit.node.kind]}</span></button>) : <p>没有匹配的知识。试试“知识”或“地理”。</p>}</div>}</div><div className="service-status"><span className={`status-dot ${error ? 'offline' : ''}`} />{status ? 'Core 已连接' : '连接中'}</div></header>
       <section className="page-heading"><div><div className="eyebrow">{info.subtitle}</div><h1><MathTitle text={currentProject?.title || (view === 'classic' ? '项目知识' : info.title)} /><span>{currentProject ? ` / ${info.title}` : ''}</span></h1><p>{info.description}</p></div><div className="heading-meta"><span className="outline-tag">{view === 'global' ? 'PROJECT LEVEL' : view === 'geographic' ? 'GEOGRAPHIC' : 'KNOWLEDGE GRAPH'}</span><span className="heading-revision">{revision ? `REV ${revision.slice(0, 7).toUpperCase()}` : '等待索引'}</span></div></section>
       {error && <div className="error-banner" role="alert">{error}。请检查 Core 服务或 Vault 诊断。</div>}
+      {syncLabel && <div className="error-banner" role="status"><span>{syncLabel}{sync?.error ? ` · ${sync.error.message}` : ''}</span> <button type="button" className="index-rebuild" disabled={rebuilding} onClick={() => void reconcileIndex()}>{rebuilding ? '正在重新索引…' : '重新索引'}</button>{rebuildError && rebuildError !== sync?.error?.message && <span role="alert"> {rebuildError}</span>}</div>}
+      {viewNotice && <div className="error-banner" role="status">{viewNotice}</div>}
       <div className="workbench">
         <section className="graph-panel" aria-label={info.title}>
           <div className="panel-top"><div><CircleDot size={14} /><strong>{info.title}</strong><span className="live-label">LIVE</span></div><div className="canvas-tools"><button className={`icon-button ${rotating ? 'enabled' : ''}`} aria-label={rotating ? '暂停旋转' : '自动旋转'} onClick={() => setRotating(!rotating)}>{rotating ? <Pause size={14} /> : <Play size={14} />}</button><button className="icon-button" aria-label="适应视图" onClick={() => view === 'geographic' ? setGeoFitKey(k => k + 1) : setGraphFitKeys(keys => ({ ...keys, [view]: keys[view] + 1 }))}><Maximize2 size={15} /></button></div></div>
@@ -229,12 +280,12 @@ export function App() {
           return <button key={edge.id} onClick={() => select(other)}><span className="relation-title">{edge.source === detail.node.id ? <ArrowUpRight size={13} /> : <ArrowDownLeft size={13} />}<MathTitle text={title} /><span className={`relation-state ${edge.status === 'suggested' ? 'suggested' : ''}`}>{edge.status === 'suggested' ? '待确认' : edge.status === 'derived' ? '聚合' : '已有'}</span></span><small>{edge.reason}</small></button>;
         })}</div></div> : <div className="detail-empty"><span className="empty-orbit"><CircleDot size={28} /></span><h3>每个连接，都有来处。</h3><p>选择一个节点，阅读它的内容、<br />来源，以及连接背后的理由。</p><div className="empty-tip"><span>01</span>在图中选择节点<br /><span>02</span>阅读来源与关系<br /><span>03</span>继续探索相关知识</div></div>}</aside>
       </div>
-      <section className="summary-strip"><div><span className="metric-icon"><FileText size={17} /></span><span><small>知识对象</small><strong>{status?.nodeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><Network size={17} /></span><span><small>知识连接</small><strong>{status?.edgeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><FolderClosed size={17} /></span><span><small>项目空间</small><strong>{status?.projectCount ?? '—'}</strong></span></div><div className="index-status"><span className="metric-icon"><Sparkles size={17} /></span><span><small>索引状态</small><strong>{status ? status.diagnostics.length ? `${status.diagnostics.length} 条诊断` : '已同步' : '等待服务'}</strong></span></div></section>
+      <section className="summary-strip"><div><span className="metric-icon"><FileText size={17} /></span><span><small>知识对象</small><strong>{status?.nodeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><Network size={17} /></span><span><small>知识连接</small><strong>{status?.edgeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><FolderClosed size={17} /></span><span><small>项目空间</small><strong>{status?.projectCount ?? '—'}</strong></span></div><div className="index-status"><span className="metric-icon"><Sparkles size={17} /></span><span><small>索引状态</small><strong>{syncLabel || (status ? status.diagnostics.length ? `${status.diagnostics.length} 条诊断` : '已同步' : '等待服务')}</strong></span></div></section>
       {status && status.diagnostics.length > 0 && <details className="diagnostics"><summary>查看 {status.diagnostics.length} 条 Vault 诊断</summary>{status.diagnostics.map((d, i) => <p key={i}><code>{d.filePath}</code> · {d.message}</p>)}</details>}
       <footer className="app-footer"><span>RelAtlas / Personal Knowledge Space</span><span>{status?.demo ? '演示数据 · 人物、机构及合作关系均为虚构' : '本地知识 · 文件优先'}<span className="footer-separator">/</span>v0.1 Foundation</span></footer>
     </main>
     {settingsOpen && <SettingsDialog theme={theme} onTheme={setTheme} onClose={() => setSettingsOpen(false)} />}
-    {creatingProject && <ProjectCreateDialog onClose={() => setCreatingProject(false)} onCreate={createProject} />}
+    <ProjectCreateDialog open={creatingProject} onClose={() => setCreatingProject(false)} onCreate={createProject} />
     {connecting && <div className="modal-backdrop" onClick={() => setConnecting(false)}><section className="connect-modal" role="dialog" aria-modal="true" aria-labelledby="connect-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><span className="eyebrow">HARNESS INDEPENDENT</span><button className="icon-button" aria-label="关闭接入说明" onClick={() => setConnecting(false)}><X size={18} /></button></div><h2 id="connect-title">把 Agent 连接到你的知识</h2><p>HTTP、MCP 与 CLI 访问同一个 Core。当前支持检索、读图、阅读与创建草稿。</p><h3>HTTP API</h3><pre>GET http://127.0.0.1:4310/api/v1/projects{'\n'}GET http://127.0.0.1:4310/api/v1/search?q=知识</pre><h3>MCP · stdio</h3><pre>{JSON.stringify({ mcpServers: { relatlas: { command: 'node', args: ['--import', 'tsx', 'packages/mcp/src/index.ts'], cwd: '你的工程绝对路径', env: { RELATLAS_API_URL: 'http://127.0.0.1:4310' } } } }, null, 2)}</pre><h3>CLI · 在工程根目录运行</h3><pre>npm run cli -- search 知识{'\n'}npm run cli -- global</pre><p className="modal-footnote">请先启动 Core，并将 MCP 配置中的 cwd 替换为实际工程目录。草稿写入 AI outputs/；原文覆盖、批量整理与原生模型运行器后续扩展。自定义端口后请同步调整连接地址。</p></section></div>}
   </div>;
 }
