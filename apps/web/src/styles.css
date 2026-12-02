@@ -108,5 +108,5 @@
 
 .math-title .katex { font-size: 1em; }
 .math-title { overflow-wrap: anywhere; }
-.graph-math-label { font: 12px Microsoft YaHei, sans-serif; max-width: 360px; text-align: center; pointer-events: auto; cursor: pointer; text-shadow: 0 1px 3px #000; }
+.graph-math-label { font: 500 0px Microsoft YaHei, sans-serif; white-space: nowrap; text-align: center; pointer-events: auto; cursor: pointer; text-shadow: 0 1px 3px #000; }
 .graph-tooltip .katex { font-size: 1.1em; }

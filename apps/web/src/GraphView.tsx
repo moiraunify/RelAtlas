@@ -9,6 +9,7 @@ import { expandNodeHitArea, pointerRay } from './graphics/picking';
 import { useReleaseSelection } from './graphics/useReleaseSelection';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { hasTitleMath, titleHtml } from './MathTitle';
+import { labelSpriteHeight, labelWorldFontSize, projectedLabelFontSize } from './graph/label-scale';
 
 const nativeClickHandledOnRelease = () => {};
 
@@ -37,6 +38,12 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     renderer.domElement.style.pointerEvents = 'none';
     const render = renderer.render.bind(renderer);
     renderer.render = (scene, camera) => {
+      scene.traverse(object => {
+        if (object instanceof CSS2DObject && object.element.dataset.mathNodeId) {
+          const pixels = projectedLabelFontSize(object, camera, renderer.getSize().height, object.userData.worldFontSize);
+          object.element.style.fontSize = `${pixels}px`;
+        }
+      });
       render(scene, camera);
       // Removed ancestors do not dispatch CSS2DObject's direct removal event.
       // Reconcile the overlay after Three replaces node groups on selection.
@@ -142,6 +149,7 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
         element.dataset.mathNodeId = node.id;
         element.style.color = active ? currentPalette.highlight : currentPalette.label;
         const label = new CSS2DObject(element);
+        label.userData.worldFontSize = labelWorldFontSize(global);
         label.position.y = -(size + (global ? 6 : 4));
         group.add(label);
       } else {
@@ -158,7 +166,7 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
           if (pixels[(y * canvas.width + x) * 4 + 3] > 32) hits.push(hit);
         }
       };
-      label.scale.set(global ? 43 : 34, global ? 6.45 : 5.1, 1); label.position.y = -(size + (global ? 6 : 4)); group.add(label);
+      label.scale.set(global ? 43 : 34, labelSpriteHeight(global), 1); label.position.y = -(size + (global ? 6 : 4)); group.add(label);
       }
     }
     group.userData.recolor = (next: ScenePalette) => {
