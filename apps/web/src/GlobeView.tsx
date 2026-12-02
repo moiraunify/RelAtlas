@@ -9,6 +9,7 @@ import { releaseDetachedRenderer } from './graphics/resources';
 import type { ScenePalette } from './themes';
 import { hitTextBox, pointerRay } from './graphics/picking';
 import { useReleaseSelection } from './graphics/useReleaseSelection';
+import { titleHtml } from './MathTitle';
 
 const nativeClickHandledOnRelease = () => {};
 
@@ -128,7 +129,7 @@ export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, r
     customLayerData={land} customThreeObject={createLand} customThreeObjectUpdate={updateLandObject}
     pointsData={data.markers} pointLat="lat" pointLng="lng" pointAltitude={0.009} pointRadius={0.38}
     pointColor={marker => (marker as GeoMarker).entityId === selectedId ? palette.highlight : palette.marker}
-    pointLabel={marker => { const m = marker as GeoMarker; return `<div class="graph-tooltip">${`${m.title} · ${m.placeTitle}`.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</div>`; }}
+    pointLabel={marker => { const m = marker as GeoMarker; return `<div class="graph-tooltip math-title">${titleHtml(`${m.title} · ${m.placeTitle}`)}</div>`; }}
     onPointClick={nativeClickHandledOnRelease} onLabelClick={nativeClickHandledOnRelease}
     labelsData={labels} labelLat="lat" labelLng="lng" labelText="placeTitle" labelSize={1.1} labelDotRadius={0} labelAltitude={0.012} labelColor={() => palette.geoLabel} labelResolution={2}
     pathsData={paths} pathPoints="coordinates" pathPointLat="lat" pathPointLng="lng" pathPointAlt={0.006}

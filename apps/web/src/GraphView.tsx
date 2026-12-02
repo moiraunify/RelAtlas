@@ -7,12 +7,14 @@ import { releaseDetachedRenderer } from './graphics/resources';
 import { resolveNodeColor, type ScenePalette } from './themes';
 import { expandNodeHitArea, pointerRay } from './graphics/picking';
 import { useReleaseSelection } from './graphics/useReleaseSelection';
+import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { hasTitleMath, titleHtml } from './MathTitle';
 
 const nativeClickHandledOnRelease = () => {};
 
 type RenderNode = KnowledgeNode & { x?: number; y?: number; z?: number };
 type RenderLink = Omit<KnowledgeEdge, 'source' | 'target'> & { source: string | RenderNode; target: string | RenderNode };
-const nodeLabel = (node: RenderNode) => `<div class="graph-tooltip">${escapeLabel(node.title)}</div>`;
+const nodeLabel = (node: RenderNode) => `<div class="graph-tooltip math-title">${titleHtml(node.title)}</div>`;
 
 function glowTexture() {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
@@ -28,6 +30,22 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
 }) {
   const ref = useRef<ForceGraphMethods<RenderNode, RenderLink>>(undefined);
   const texture = useMemo(glowTexture, []);
+  const visibleLabelIds = useRef(new Set<string>());
+  visibleLabelIds.current = new Set(data.nodes.filter(n => global || n.id === selectedId || n.kind === 'project').map(n => n.id));
+  const extraRenderers = useMemo(() => {
+    const renderer = new CSS2DRenderer();
+    renderer.domElement.style.pointerEvents = 'none';
+    const render = renderer.render.bind(renderer);
+    renderer.render = (scene, camera) => {
+      render(scene, camera);
+      // Removed ancestors do not dispatch CSS2DObject's direct removal event.
+      // Reconcile the overlay after Three replaces node groups on selection.
+      renderer.domElement.querySelectorAll<HTMLElement>('[data-math-node-id]').forEach(element => {
+        if (!visibleLabelIds.current.has(element.dataset.mathNodeId!)) element.remove();
+      });
+    };
+    return [renderer];
+  }, []);
   const paletteRef = useRef(palette);
   const graph = useMemo(() => ({ nodes: data.nodes.map<RenderNode>(n => ({ ...n })), links: data.edges.map<RenderLink>(e => ({ ...e })) }), [data]);
   const [settledGraph, setSettledGraph] = useState<typeof graph | null>(null);
@@ -59,6 +77,7 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
   useEffect(() => () => texture.dispose(), [texture]);
   useEffect(() => () => {
     for (const object of objects.values()) object.traverse(child => {
+      if (child instanceof CSS2DObject) child.element.remove();
       if (child instanceof Mesh) { child.geometry.dispose(); (child.material as MeshBasicMaterial).dispose(); }
       if (child instanceof Sprite) { if (child.material.map !== texture) child.material.map?.dispose(); child.material.dispose(); }
     });
@@ -116,6 +135,16 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     halo.scale.setScalar(size * 9); group.add(halo);
     halo.raycast = () => {}; // Decorative transparent halos must never steal hits.
     if (global || active || node.kind === 'project') {
+      if (hasTitleMath(node.title)) {
+        const element = document.createElement('div');
+        element.className = 'graph-math-label math-title';
+        element.innerHTML = titleHtml(node.title);
+        element.dataset.mathNodeId = node.id;
+        element.style.color = active ? currentPalette.highlight : currentPalette.label;
+        const label = new CSS2DObject(element);
+        label.position.y = -(size + (global ? 6 : 4));
+        group.add(label);
+      } else {
       const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 96;
       const ctx = canvas.getContext('2d')!; ctx.font = '500 34px "Microsoft YaHei", sans-serif'; ctx.fillStyle = active ? currentPalette.highlight : currentPalette.label; ctx.textAlign = 'center';
       ctx.fillText(node.title.slice(0, 18), 320, 60);
@@ -130,10 +159,12 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
         }
       };
       label.scale.set(global ? 43 : 34, global ? 6.45 : 5.1, 1); label.position.y = -(size + (global ? 6 : 4)); group.add(label);
+      }
     }
     group.userData.recolor = (next: ScenePalette) => {
       const nextColor = active ? next.selected : resolveNodeColor(node.kind, next);
       group.children.forEach(child => {
+        if (child instanceof CSS2DObject) child.element.style.color = active ? next.highlight : next.label;
         if (child instanceof Mesh) (child.material as MeshBasicMaterial).color.set(nextColor);
         if (child instanceof Sprite) {
           if (child.material.map === texture) child.material.color.set(nextColor);
@@ -160,6 +191,8 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
   // Interactive dragging still uses the original force and cooldown parameters.
   return <div className="graph-stage" data-graph={global ? 'global' : 'classic'} aria-busy={!presented} style={{ width, height }} onPointerDownCapture={event => {
     if (!presented || !ref.current) return;
+    const label = (event.target as Element).closest?.('[data-math-node-id]') as HTMLElement | null;
+    if (label) { selection.begin(event, label.dataset.mathNodeId!); return; }
     const ray = pointerRay(ref.current.camera(), event.currentTarget, event.clientX, event.clientY);
     const hit = ray.intersectObjects([...objects.values()], true)[0];
     let object: import('three').Object3D | null = hit?.object ?? null;
@@ -167,7 +200,7 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     selection.begin(event, object?.userData.nodeId ?? null);
   }}>
     <div className="graph-render" style={{ visibility: presented ? 'visible' : 'hidden' }}><ForceGraph3D<RenderNode, RenderLink>
-    ref={ref} width={width} height={height} graphData={graph} backgroundColor={palette.background}
+    ref={ref} extraRenderers={extraRenderers} width={width} height={height} graphData={graph} backgroundColor={palette.background}
     showNavInfo={false} warmupTicks={80} cooldownTicks={100} d3AlphaMin={0} enableNodeDrag={true}
     onEngineTick={onEngineTick} onEngineStop={onEngineStop} nodeThreeObject={nodeThreeObject}
     nodeLabel={nodeLabel}
@@ -180,5 +213,3 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
   {presented && !graph.nodes.length && <div className="canvas-fallback">{global ? '暂无全局关系' : '当前项目暂无知识对象'}</div>}
   </div>;
 }
-
-function escapeLabel(value: string) { return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
