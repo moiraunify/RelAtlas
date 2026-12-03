@@ -40,8 +40,7 @@ function connect(paths: StoragePaths): DatabaseSync {
     migrateIndex(db);
     const meta = db.prepare('SELECT * FROM index_meta WHERE singleton = 1').get();
     if (meta && meta.vault_key !== paths.vaultKey) throw new StorageError('VAULT_MISMATCH', '索引属于其他 Vault，拒绝覆盖；请检查数据目录配置。');
-    // Single writer, full-snapshot commits: rollback journal keeps offline
-    // recovery simple. Reassess WAL with incremental/concurrent SQL queries.
+    // One serialized writer; rollback journal keeps offline recovery simple.
     db.exec('PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;');
     if (!meta) db.prepare('INSERT INTO index_meta(singleton, vault_key, vault_path, projection_version) VALUES (1, ?, ?, ?)')
       .run(paths.vaultKey, paths.vaultPath, indexProjectionVersion);
@@ -108,37 +107,153 @@ export class SqliteKnowledgeIndex implements IndexPersistence {
   }
 
   replace(snapshot: IndexSnapshot): void {
+    this.writeTransaction(() => {
+      this.db.exec('DELETE FROM edge_origins; DELETE FROM edges; DELETE FROM nodes; DELETE FROM diagnostics;');
+      this.writeNotes(snapshot.notes);
+      this.writeEdges(snapshot.edges);
+      const revisions = new Map(snapshot.notes.map(({ node }) => [node.id, node.revision]));
+      const origins = this.db.prepare('INSERT INTO edge_origins(edge_id, ordinal, node_id, content_revision) VALUES (?, ?, ?, ?)');
+      for (const edge of snapshot.edges) {
+        edge.evidenceIds.forEach((id, ordinal) => origins.run(edge.id, ordinal, id, revisions.get(id) ?? ''));
+      }
+      this.writeDiagnostics(snapshot.diagnostics);
+      this.writeRevision(snapshot.revision);
+    });
+  }
+
+  update(previous: IndexSnapshot, snapshot: IndexSnapshot): void {
+    this.writeTransaction(() => {
+      const status = this.status();
+      if (status.projectionVersion !== indexProjectionVersion) {
+        throw new StorageError('PROJECTION_MISMATCH', '投影算法版本变化，请从知识文件全量重建。');
+      }
+      if (status.revision === snapshot.revision) return;
+      if (status.revision !== previous.revision) {
+        throw new StorageError('INDEX_BASE_MISMATCH', '索引已被其他进程更新，请从知识文件重新索引。');
+      }
+      const db = this.db;
+      const oldNotes = new Map(previous.notes.map(note => [note.node.id, note]));
+      const notes = new Map(snapshot.notes.map(note => [note.node.id, note]));
+      const oldEdges = new Map(previous.edges.map(edge => [edge.id, edge]));
+      const edges = new Map(snapshot.edges.map(edge => [edge.id, edge]));
+      const changedNotes = snapshot.notes.filter(({ node }) => {
+        const old = oldNotes.get(node.id)?.node;
+        return old?.filePath !== node.filePath || old.revision !== node.revision;
+      });
+      const changedEdges: KnowledgeEdge[] = [];
+      const newOrigins: { edge: string; ordinal: number; id: string; revision: string }[] = [];
+
+      const removeEdge = db.prepare('DELETE FROM edges WHERE id = ?');
+      for (const id of oldEdges.keys()) {
+        if (!edges.has(id)) removeEdge.run(id);
+      }
+      const removeOrigin = db.prepare('DELETE FROM edge_origins WHERE edge_id = ? AND ordinal = ?');
+      for (const edge of snapshot.edges) {
+        const old = oldEdges.get(edge.id);
+        if (!old || old.source !== edge.source || old.target !== edge.target || old.type !== edge.type
+          || old.status !== edge.status || old.reason !== edge.reason) changedEdges.push(edge);
+        const oldEvidence = old?.evidenceIds ?? [];
+        for (let ordinal = 0; ordinal < Math.max(oldEvidence.length, edge.evidenceIds.length); ordinal++) {
+          const before = oldEvidence[ordinal];
+          const id = edge.evidenceIds[ordinal];
+          const revision = id === undefined ? undefined : notes.get(id)?.node.revision;
+          if (id === before && revision === oldNotes.get(before)?.node.revision) continue;
+          // Release the composite FK before updating the declaring note's revision.
+          if (before !== undefined) removeOrigin.run(edge.id, ordinal);
+          if (id !== undefined) newOrigins.push({ edge: edge.id, ordinal, id, revision: revision ?? '' });
+        }
+      }
+
+      const removeNote = db.prepare('DELETE FROM nodes WHERE id = ?');
+      for (const id of oldNotes.keys()) {
+        if (!notes.has(id)) removeNote.run(id);
+      }
+      const releasePath = db.prepare("UPDATE nodes SET file_path = '/' || id WHERE id = ?");
+      for (const { node } of changedNotes) {
+        const old = oldNotes.get(node.id)?.node;
+        // Stored paths are relative. Release moved paths together so a batch
+        // can swap two files without violating the UNIQUE path constraint.
+        if (old && old.filePath !== node.filePath) releasePath.run(node.id);
+      }
+      this.writeNotes(changedNotes, oldNotes);
+      this.writeEdges(changedEdges);
+      const insertOrigin = db.prepare('INSERT INTO edge_origins(edge_id, ordinal, node_id, content_revision) VALUES (?, ?, ?, ?)');
+      for (const origin of newOrigins) insertOrigin.run(origin.edge, origin.ordinal, origin.id, origin.revision);
+      this.writeDiagnostics(snapshot.diagnostics, previous.diagnostics);
+      this.writeRevision(snapshot.revision);
+    });
+  }
+
+  private writeTransaction(write: () => void) {
     const db = this.db;
     db.exec('BEGIN IMMEDIATE');
     try {
-      db.exec('DELETE FROM edge_origins; DELETE FROM edges; DELETE FROM nodes; DELETE FROM diagnostics;');
-      const note = db.prepare('INSERT INTO nodes(id, file_path, content_revision, title, kind, summary, markdown, demo, project_status, project_graph_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-      const project = db.prepare('INSERT INTO node_projects(node_id, ordinal, project_id) VALUES (?, ?, ?)');
-      const tag = db.prepare('INSERT INTO node_tags(node_id, ordinal, tag) VALUES (?, ?, ?)');
-      const location = db.prepare('INSERT INTO locations(node_id, lat, lng, precision) VALUES (?, ?, ?, ?)');
-      const revisions = new Map<string, string>();
-      for (const { node, markdown } of snapshot.notes) {
-        note.run(node.id, node.filePath, node.revision, node.title, node.kind, node.summary, markdown, Number(node.demo), node.projectStatus ?? 'active', node.graphType ?? null);
-        node.projectIds.forEach((id, ordinal) => project.run(node.id, ordinal, id));
-        node.tags.forEach((value, ordinal) => tag.run(node.id, ordinal, value));
-        if (node.location) location.run(node.id, node.location.lat, node.location.lng, node.location.precision);
-        revisions.set(node.id, node.revision);
-      }
-      const edge = db.prepare('INSERT INTO edges(id, source_id, target_id, type, status, reason) VALUES (?, ?, ?, ?, ?, ?)');
-      const origin = db.prepare('INSERT INTO edge_origins(edge_id, ordinal, node_id, content_revision) VALUES (?, ?, ?, ?)');
-      for (const item of snapshot.edges) {
-        edge.run(item.id, item.source, item.target, item.type, item.status, item.reason);
-        item.evidenceIds.forEach((id, ordinal) => origin.run(item.id, ordinal, id, revisions.get(id) ?? ''));
-      }
-      const diagnostic = db.prepare('INSERT INTO diagnostics(ordinal, file_path, message) VALUES (?, ?, ?)');
-      snapshot.diagnostics.forEach((item, ordinal) => diagnostic.run(ordinal, item.filePath, item.message));
-      db.prepare('UPDATE index_meta SET projection_version = ?, snapshot_revision = ?, built_at = ? WHERE singleton = 1')
-        .run(indexProjectionVersion, snapshot.revision, new Date().toISOString());
+      write();
       db.exec('COMMIT');
     } catch (error) {
       if (db.isTransaction) db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  private writeNotes(notes: IndexSnapshot['notes'], previous = new Map<string, IndexSnapshot['notes'][number]>()) {
+    if (!notes.length) return;
+    const db = this.db;
+    const note = db.prepare(`INSERT INTO nodes(id, file_path, content_revision, title, kind, summary, markdown, demo, project_status, project_graph_type)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+      file_path=excluded.file_path, content_revision=excluded.content_revision, title=excluded.title, kind=excluded.kind,
+      summary=excluded.summary, markdown=excluded.markdown, demo=excluded.demo, project_status=excluded.project_status,
+      project_graph_type=excluded.project_graph_type`);
+    const project = db.prepare('INSERT INTO node_projects(node_id, ordinal, project_id) VALUES (?, ?, ?)');
+    const tag = db.prepare('INSERT INTO node_tags(node_id, ordinal, tag) VALUES (?, ?, ?)');
+    const location = db.prepare('INSERT INTO locations(node_id, lat, lng, precision) VALUES (?, ?, ?, ?)');
+    const removeProjects = db.prepare('DELETE FROM node_projects WHERE node_id = ?');
+    const removeTags = db.prepare('DELETE FROM node_tags WHERE node_id = ?');
+    const removeLocation = db.prepare('DELETE FROM locations WHERE node_id = ?');
+    for (const { node, markdown } of notes) {
+      const old = previous.get(node.id)?.node;
+      note.run(node.id, node.filePath, node.revision, node.title, node.kind, node.summary, markdown, Number(node.demo), node.projectStatus ?? 'active', node.graphType ?? null);
+      if (!old || old.projectIds.length !== node.projectIds.length || node.projectIds.some((id, i) => id !== old.projectIds[i])) {
+        if (old) removeProjects.run(node.id);
+        node.projectIds.forEach((id, ordinal) => project.run(node.id, ordinal, id));
+      }
+      if (!old || old.tags.length !== node.tags.length || node.tags.some((value, i) => value !== old.tags[i])) {
+        if (old) removeTags.run(node.id);
+        node.tags.forEach((value, ordinal) => tag.run(node.id, ordinal, value));
+      }
+      const before = old?.location;
+      const after = node.location;
+      if (before?.lat !== after?.lat || before?.lng !== after?.lng || before?.precision !== after?.precision) {
+        if (before) removeLocation.run(node.id);
+        if (after) location.run(node.id, after.lat, after.lng, after.precision);
+      }
+    }
+  }
+
+  private writeEdges(edges: KnowledgeEdge[]) {
+    if (!edges.length) return;
+    const statement = this.db.prepare(`INSERT INTO edges(id, source_id, target_id, type, status, reason) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET source_id=excluded.source_id, target_id=excluded.target_id, type=excluded.type,
+      status=excluded.status, reason=excluded.reason`);
+    for (const edge of edges) statement.run(edge.id, edge.source, edge.target, edge.type, edge.status, edge.reason);
+  }
+
+  private writeDiagnostics(diagnostics: IndexSnapshot['diagnostics'], previous: IndexSnapshot['diagnostics'] = []) {
+    if (diagnostics.length < previous.length) {
+      this.db.prepare('DELETE FROM diagnostics WHERE ordinal >= ?').run(diagnostics.length);
+    }
+    if (!diagnostics.length) return;
+    const statement = this.db.prepare(`INSERT INTO diagnostics(ordinal, file_path, message) VALUES (?, ?, ?)
+      ON CONFLICT(ordinal) DO UPDATE SET file_path=excluded.file_path, message=excluded.message`);
+    diagnostics.forEach((item, ordinal) => {
+      const old = previous[ordinal];
+      if (old?.filePath !== item.filePath || old.message !== item.message) statement.run(ordinal, item.filePath, item.message);
+    });
+  }
+
+  private writeRevision(revision: string) {
+    this.db.prepare('UPDATE index_meta SET projection_version = ?, snapshot_revision = ?, built_at = ? WHERE singleton = 1')
+      .run(indexProjectionVersion, revision, new Date().toISOString());
   }
 
   /** Offline inspection; startup reconciles files before serving any data. */

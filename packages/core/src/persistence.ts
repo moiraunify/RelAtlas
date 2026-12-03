@@ -22,5 +22,6 @@ export type IndexStorageStatus = {
 /** A rebuildable projection, never the authoritative store for knowledge. */
 export interface IndexPersistence {
   replace(snapshot: IndexSnapshot): void;
+  update?(previous: IndexSnapshot, snapshot: IndexSnapshot): void;
   status(): IndexStorageStatus;
 }

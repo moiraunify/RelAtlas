@@ -192,7 +192,7 @@ export async function checkProjectRecovery(vaultPath: string, settleRecords = tr
   return diagnostics;
 }
 
-type CreateResult = { id: string; receipt: MutationReceipt; finish?: (state: 'indexed') => Promise<void> };
+type CreateResult = { id: string; receipt: MutationReceipt; filePath?: string; finish?: (state: 'indexed') => Promise<void> };
 type CreateRequest =
   | { action: 'create'; title: string; graphType: ProjectGraphType; requestId?: string }
   | { action: 'draft'; data: DraftInput; beforePublish: () => Promise<void>; requestId?: string };
@@ -313,7 +313,7 @@ async function publishNewObject(vaultPath: string, request: CreateRequest, opera
       try { await file.writeFile(candidate, 'utf8'); }
       finally { await file.close(); }
       Object.assign(receipt, { fileEffect: 'published', projection: 'pending', currentRevision: revision });
-      return { id, receipt };
+      return { id, receipt, filePath };
     }
     const staged = await open(stage, 'wx');
     stagingCreated = true;
@@ -343,7 +343,7 @@ async function publishNewObject(vaultPath: string, request: CreateRequest, opera
     }
   }
   if (failure) throw fileError(failure, receipt);
-  return { id, receipt, finish: directory ? finish : undefined };
+  return { id, receipt, filePath, finish: directory ? finish : undefined };
 }
 
 export async function writeProjectStatus(vaultPath: string, filePath: string, expectedRevision: string, status: ProjectStatus, action: ProjectAction, projectId: string) {

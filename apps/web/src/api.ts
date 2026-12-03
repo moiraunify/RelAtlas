@@ -1,9 +1,10 @@
-import type { Diagnostic, IndexSync, MutationReceipt, ProjectCreateInput, ProjectCreateResult } from '@relatlas/contracts';
+import type { Diagnostic, GraphRevisions, IndexSync, MutationReceipt, ProjectCreateInput, ProjectCreateResult } from '@relatlas/contracts';
 
 export type Status = {
   name: string; version: string; nodeCount: number; edgeCount: number; projectCount: number;
   revision: string; diagnostics: Diagnostic[]; demo: boolean;
   sync?: IndexSync;
+  graphRevisions?: GraphRevisions;
 };
 
 export class ApiError extends Error {

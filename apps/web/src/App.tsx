@@ -72,6 +72,12 @@ export function App() {
   const sync = status?.sync;
   const syncLabel = sync?.state === 'stale' ? '索引滞后' : sync?.state === 'unavailable' ? '索引不可用' : '';
   const activeProjectId = view === 'classic' ? projectId : view === 'geographic' ? worldProjectId : null;
+  const graphScope = activeProjectId ?? '';
+  const scopedRevisions = view === 'global' ? undefined : status?.graphRevisions?.[view];
+  const scopedRevision = view === 'global' ? status?.graphRevisions?.global
+    : scopedRevisions && Object.hasOwn(scopedRevisions, graphScope) ? scopedRevisions[graphScope] : undefined;
+  // A missing project scope still needs a request to handle a deleted project.
+  const graphRevision = revision && (scopedRevision ?? revision);
   const geo = geoCache?.projectId === worldProjectId ? geoCache.data : null;
   const globeData = geoCache?.data;
   const graph = view === 'global' ? globalGraph : view === 'classic' && classicGraph?.projectId === projectId ? classicGraph.data : null;
@@ -117,28 +123,28 @@ export function App() {
   }, [refreshProjects]);
 
   useEffect(() => {
-    if (!revision) return;
+    if (!graphRevision) return;
     const controller = new AbortController();
-    const route = view === 'global' ? '/graphs/global' : view === 'classic' ? `/graphs/classic?projectId=${encodeURIComponent(projectId)}` : `/graphs/geographic${worldProjectId ? `?projectId=${encodeURIComponent(worldProjectId)}` : ''}`;
-    if (view === 'classic' && !projectId) { setGraphLoading(false); return; }
-    if (loadedRevisions.current.get(route) === revision) { setGraphLoading(false); return; }
+    const route = view === 'global' ? '/graphs/global' : view === 'classic' ? `/graphs/classic?projectId=${encodeURIComponent(graphScope)}` : `/graphs/geographic${graphScope ? `?projectId=${encodeURIComponent(graphScope)}` : ''}`;
+    if (view === 'classic' && !graphScope) { setGraphLoading(false); return; }
+    if (loadedRevisions.current.get(route) === graphRevision) { setGraphLoading(false); return; }
     setGraphLoading(true);
     void get<GraphData | GeographicData>(route, controller.signal).then(data => {
       if (controller.signal.aborted) return;
       if (view === 'geographic') {
-        setGeoCache(current => ({ projectId: worldProjectId, data: current?.projectId === worldProjectId && sameGeography(current.data, data as GeographicData) ? current.data : data as GeographicData }));
+        setGeoCache(current => ({ projectId: activeProjectId, data: current?.projectId === activeProjectId && sameGeography(current.data, data as GeographicData) ? current.data : data as GeographicData }));
         for (const key of loadedRevisions.current.keys()) if (key.startsWith('/graphs/geographic')) loadedRevisions.current.delete(key);
       }
       else if (view === 'global') setGlobalGraph(current => current && sameGraph(current, data as GraphData) ? current : data as GraphData);
       else {
-        setClassicGraph(current => ({ projectId, data: current?.projectId === projectId && sameGraph(current.data, data as GraphData) ? current.data : data as GraphData }));
+        setClassicGraph(current => ({ projectId: graphScope, data: current?.projectId === graphScope && sameGraph(current.data, data as GraphData) ? current.data : data as GraphData }));
         for (const key of loadedRevisions.current.keys()) if (key.startsWith('/graphs/classic?')) loadedRevisions.current.delete(key);
       }
-      loadedRevisions.current.set(route, data.revision);
+      loadedRevisions.current.set(route, (scopedRevision && data.graphRevision) || data.revision);
       setError('');
     }).catch(e => {
       if (controller.signal.aborted) return;
-      const scope = view === 'classic' ? projectId : view === 'geographic' ? worldProjectId : null;
+      const scope = activeProjectId;
       if (scope && e instanceof ApiError && e.status === 404 && e.code === 'NOT_FOUND') {
         loadedRevisions.current.delete(`/graphs/classic?projectId=${encodeURIComponent(scope)}`);
         loadedRevisions.current.delete(`/graphs/geographic?projectId=${encodeURIComponent(scope)}`);
@@ -153,10 +159,11 @@ export function App() {
       }
     }).finally(() => { if (!controller.signal.aborted) setGraphLoading(false); });
     return () => controller.abort();
-  }, [view, projectId, worldProjectId, revision]);
+  }, [view, activeProjectId, graphScope, graphRevision, scopedRevision]);
 
   useEffect(() => {
-    setDetail(null); if (!selectedId || !revision) return;
+    setDetail(current => revision && current?.node.id === selectedId ? current : null);
+    if (!selectedId || !revision) return;
     const controller = new AbortController();
     void get<NoteDetail>(`/nodes/${encodeURIComponent(selectedId)}`, controller.signal).then(next => {
       if (!controller.signal.aborted) setDetail(next);
@@ -180,7 +187,7 @@ export function App() {
   useEffect(() => {
     if (!search.trim()) { setHits([]); setSearchError(''); return; }
     const controller = new AbortController(); setSearchError('');
-    const timer = setTimeout(() => { void get<{ hits: SearchHit[] }>(`/search?q=${encodeURIComponent(search)}&limit=12`, controller.signal).then(data => setHits(data.hits)).catch(e => { if (!controller.signal.aborted) setSearchError(e.message); }); }, 220);
+    const timer = setTimeout(() => { void get<{ hits: SearchHit[] }>(`/search?q=${encodeURIComponent(search)}&limit=12`, controller.signal).then(data => { if (!controller.signal.aborted) setHits(data.hits); }).catch(e => { if (!controller.signal.aborted) setSearchError(e.message); }); }, 220);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [search, revision]);
 
@@ -290,10 +297,13 @@ export function App() {
   </div>;
 }
 
-// Global revision changes do not imply that every projection changed.
+// Older Core versions can still be polled without relayout on a body-only edit.
 function sameGraph(a: GraphData, b: GraphData) {
-  return JSON.stringify([a.nodes, a.edges]) === JSON.stringify([b.nodes, b.edges]);
+  if (a.graphRevision && b.graphRevision) return a.graphRevision === b.graphRevision;
+  const rendered = (data: GraphData) => [data.nodes.map(({ revision: _revision, ...node }) => node), data.edges];
+  return JSON.stringify(rendered(a)) === JSON.stringify(rendered(b));
 }
 function sameGeography(a: GeographicData, b: GeographicData) {
+  if (a.graphRevision && b.graphRevision) return a.graphRevision === b.graphRevision;
   return JSON.stringify([a.markers, a.paths]) === JSON.stringify([b.markers, b.paths]);
 }

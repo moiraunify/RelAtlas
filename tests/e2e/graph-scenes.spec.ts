@@ -162,12 +162,13 @@ test('project changes hide the previous graph, ignore abandoned responses, and h
 
 test('an unchanged projection survives a global revision refresh without hiding or refitting', async ({ page }) => {
   let revision = '';
+  // Emulate a legacy Core that reports only the whole-Vault revision.
   await page.route('**/api/v1/status', async route => {
-    const response = await route.fetch(), data = await response.json();
+    const response = await route.fetch(), { graphRevisions: _scoped, ...data } = await response.json();
     await route.fulfill({ json: revision ? { ...data, revision } : data });
   });
   await page.route('**/api/v1/graphs/classic?projectId=relatlas', async route => {
-    const response = await route.fetch(), data = await response.json();
+    const response = await route.fetch(), { graphRevision: _scoped, ...data } = await response.json();
     await route.fulfill({ json: revision ? { ...data, revision } : data });
   });
   await observeFrames(page);

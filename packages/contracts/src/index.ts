@@ -81,7 +81,8 @@ export type KnowledgeEdge = {
   evidenceIds: string[];
 };
 
-export type GraphData = { nodes: KnowledgeNode[]; edges: KnowledgeEdge[]; revision: string };
+export type GraphRevisions = { classic: Record<string, string>; geographic: Record<string, string>; global: string };
+export type GraphData = { nodes: KnowledgeNode[]; edges: KnowledgeEdge[]; revision: string; graphRevision?: string };
 export type Project = KnowledgeNode & { nodeCount: number };
 export type MutationReceipt = {
   operationId?: string;
@@ -110,7 +111,7 @@ export type ProjectMutationResult = {
 export type Diagnostic = { filePath: string; message: string };
 export type GeoMarker = { id: string; entityId: string; placeId: string; title: string; placeTitle: string; lat: number; lng: number; precision: string; reason: string; edgeId: string };
 export type GeoPath = { id: string; source: GeoMarker; target: GeoMarker; edge: KnowledgeEdge };
-export type GeographicData = { markers: GeoMarker[]; paths: GeoPath[]; revision: string };
+export type GeographicData = { markers: GeoMarker[]; paths: GeoPath[]; revision: string; graphRevision?: string };
 export type SearchHit = { node: KnowledgeNode; excerpt: string; score: number };
 
 export const draftInputSchema = z.object({
