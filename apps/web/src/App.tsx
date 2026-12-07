@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
+import { PhoneDirectory, phoneLayout } from './PhoneDirectory';
 import { MathTitle } from './MathTitle';
 import { kindLabels, type GeographicData, type GraphData, type KnowledgeEdge, type KnowledgeNode, type Project, type ProjectGraphType, type SearchHit } from '@relatlas/contracts';
 import { ApiError, createProject as saveProject, get, rebuildIndex, type Status } from './api';
@@ -38,6 +39,14 @@ const viewInfo = {
 
 export function App() {
   const sidebar = useSidebarResize();
+  const [phone,setPhone]=useState(()=>matchMedia(phoneLayout).matches);
+  const [phoneSearch,setPhoneSearch]=useState(false);
+  useEffect(()=>{
+    const query=matchMedia(phoneLayout);
+    const update=()=>setPhone(query.matches);
+    query.addEventListener('change',update);return ()=>query.removeEventListener('change',update);
+  },[]);
+  useEffect(()=>{if(phone && phoneSearch)input.current?.focus();},[phone,phoneSearch]);
   const [editor,setEditor] = useState<{detail:NoteDetail|null} | null>(null);
   const { theme, setTheme } = useTheme();
   const { appearance, setAppearance } = useGraphAppearance();
@@ -201,7 +210,7 @@ export function App() {
   }, [search, revision]);
 
   useEffect(() => {
-    const listener = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 'k' && !creatingProject && !settingsOpen) { e.preventDefault(); input.current?.focus(); } if (e.key === 'Escape' && !creatingProject && !settingsOpen) { setConnecting(false); setSearch(''); } };
+    const listener = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 'k' && !creatingProject && !settingsOpen) { e.preventDefault(); if(matchMedia(phoneLayout).matches)setPhoneSearch(true); input.current?.focus(); } if (e.key === 'Escape' && !creatingProject && !settingsOpen) { setConnecting(false); setPhoneSearch(false); setSearch(''); } };
     window.addEventListener('keydown', listener); return () => window.removeEventListener('keydown', listener);
   }, [creatingProject, settingsOpen]);
 
@@ -273,7 +282,9 @@ export function App() {
       <header className="topbar"><details className="phone-menu"><summary aria-label="打开工作区菜单">☰</summary><div>
         <button onClick={e=>{e.currentTarget.closest('details')!.open=false;setSettingsOpen(true);}}>设置</button>
         <button onClick={e=>{e.currentTarget.closest('details')!.open=false;setConnecting(true);}}>接入 Agent</button>
-      </div></details><strong className="phone-brand">RelAtlas</strong><div className="breadcrumb">Personal Space<ChevronRight size={13} /><strong><MathTitle text={currentProject?.title || info.title} /></strong></div><div className="search-container"><Search size={15} /><input ref={input} aria-label="搜索知识库" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索你的知识" /><kbd>Ctrl K</kbd>{search && <button className="icon-button" aria-label="清空搜索" onClick={() => setSearch('')}><X size={13} /></button>}{search.trim() && <div className="search-results"><div className="search-caption">全文检索 · {hits.length} 条结果</div>{searchError ? <p>{searchError}</p> : hits.length ? hits.map(hit => <button key={hit.node.id} onClick={() => { openProject(hit.node.kind === 'project' ? hit.node.id : hit.node.projectIds[0] || projectId, hit.node.id, hit.node.graphType); setSearch(''); }}><FileText size={15} /><span><strong><MathTitle text={hit.node.title} /></strong><small>{hit.node.summary || hit.node.filePath}</small></span><span className="result-kind">{kindLabels[hit.node.kind]}</span></button>) : <p>没有匹配的知识。试试“知识”或“地理”。</p>}</div>}</div>{cloud && <button type="button" className="cloud-action" onClick={()=>setEditor({detail:null})} disabled={!projects.length}>新建笔记</button>}<div className="service-status"><span className={`status-dot ${error ? 'offline' : ''}`} />{status ? 'Core 已连接' : '连接中'}</div></header>
+      </div></details><strong className="phone-brand">RelAtlas</strong><div className="breadcrumb">Personal Space<ChevronRight size={13} /><strong><MathTitle text={currentProject?.title || info.title} /></strong></div><button className="phone-tool" onClick={()=>setSettingsOpen(true)}>设置</button>
+      <button className="phone-tool" aria-expanded={phoneSearch} onClick={()=>setPhoneSearch(!phoneSearch)}>⌕ 搜索笔记</button>
+      <div className={'search-container'+(phoneSearch?' phone-search-open':'')}><Search size={15} /><input ref={input} aria-label="搜索知识库" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索你的知识" /><kbd>Ctrl K</kbd>{search && <button className="icon-button" aria-label="清空搜索" onClick={() => setSearch('')}><X size={13} /></button>}{search.trim() && <div className="search-results"><div className="search-caption">全文检索 · {hits.length} 条结果</div>{searchError ? <p>{searchError}</p> : hits.length ? hits.map(hit => <button key={hit.node.id} onClick={() => { openProject(hit.node.kind === 'project' ? hit.node.id : hit.node.projectIds[0] || projectId, hit.node.id, hit.node.graphType); setPhoneSearch(false); setSearch(''); }}><FileText size={15} /><span><strong><MathTitle text={hit.node.title} /></strong><small>{hit.node.summary || hit.node.filePath}</small></span><span className="result-kind">{kindLabels[hit.node.kind]}</span></button>) : <p>没有匹配的知识。试试“知识”或“地理”。</p>}</div>}</div>{cloud && <button type="button" className="cloud-action" onClick={()=>setEditor({detail:null})} disabled={!projects.length}>新建笔记</button>}<div className="service-status"><span className={`status-dot ${error ? 'offline' : ''}`} />{status ? 'Core 已连接' : '连接中'}</div></header>
       <div className="mobile-project-picker">
         <label>当前项目<select aria-label="当前项目" value={projectId} onChange={e=>openProject(e.target.value)}>
           {!projectId && <option value="">选择项目</option>}{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}
@@ -307,6 +318,8 @@ export function App() {
           <div className="canvas-footer"><span><Compass size={13} />拖动旋转 · 滚轮缩放 · 点击探索</span><span>{visibleNodes} {view === 'geographic' ? '落点' : '节点'}<i />{visibleEdges} 连接</span></div>
         </section>
 
+        {phone && <PhoneDirectory graph={view==='global'?globalGraph:classicGraph?.projectId===projectId?classicGraph.data:null}
+          projectId={view==='global'?'':projectId} revision={revision} selected={selectedId} onSelect={select}/>}
         <aside className="detail-panel" aria-label="知识详情"><div className="panel-top"><div><BookOpen size={14} /><strong>知识详情</strong></div>{detail && <button className="icon-button" aria-label="关闭详情" onClick={() => setSelectedId(null)}><X size={14} /></button>}</div>{detail ? <div className="detail-scroll">{cloud && <div className="cloud-note-actions"><button type="button" className="cloud-action" onClick={()=>setEditor({detail})}>编辑节点</button><a href={'/api/markdown?id='+encodeURIComponent(detail.node.id)}>下载 Markdown</a></div>}<div className="detail-type"><span>{kindLabels[detail.node.kind]}</span>{detail.node.demo && <span className="demo-tag">示例</span>}</div><h2><MathTitle text={detail.node.title} /></h2><p className="detail-summary">{detail.node.summary}</p><div className="detail-properties"><span>来源文件</span><code>{detail.node.filePath}</code><span>稳定身份</span><code>{detail.node.id}</code><span>内容版本</span><code>{detail.node.revision.slice(0, 12)}</code></div>{detail.node.kind === 'project' && <button className="enter-project" onClick={() => openProject(detail.node.id, detail.node.id, detail.node.graphType)}>{detail.node.graphType === 'geographic' ? <Globe2 size={14} /> : <Network size={14} />}进入项目{detail.node.graphType === 'geographic' ? '世界' : '图谱'}<ArrowUpRight size={14} /></button>}<div className="section-label">正文 <span>MARKDOWN</span></div><div className="markdown"><ReactMarkdown skipHtml remarkPlugins={[remarkMath]} rehypePlugins={[[rehypeKatex, { trust: false, strict: false }]]} components={{ a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> }}>{detail.markdown}</ReactMarkdown></div><div className="section-label">关系与依据 <span>{detail.edges.length}</span></div><div className="relations">{detail.edges.filter(e => e.type !== 'member_of').map(edge => {
           const other = edge.source === detail.node.id ? edge.target : edge.source;
           const title = nodeById.get(other)?.title ?? projects.find(p => p.id === other)?.title ?? other;
