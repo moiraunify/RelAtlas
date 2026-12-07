@@ -3,19 +3,32 @@ import { Check, Globe2, Network, X } from 'lucide-react';
 import type { ProjectGraphType } from '@relatlas/contracts';
 import { ApiError } from './api';
 
-export function ProjectCreateDialog({ open, onClose, onCreate }: {
+type PendingCreate = { title: string; graphType: ProjectGraphType; requestId: string; published?: boolean };
+
+function readPending(vaultKey?: string): PendingCreate | null {
+  if (!vaultKey) return null;
+  try {
+    const item = JSON.parse(sessionStorage.getItem(`relatlas:create:${vaultKey}`) ?? 'null') as PendingCreate | null;
+    return item && typeof item.title === 'string' && typeof item.requestId === 'string'
+      && (item.graphType === 'classic' || item.graphType === 'geographic') ? item : null;
+  } catch { return null; }
+}
+
+export function ProjectCreateDialog({ open, vaultKey, onClose, onCreate }: {
   open: boolean;
+  vaultKey?: string;
   onClose: () => void;
   onCreate: (title: string, graphType: ProjectGraphType, requestId: string) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const lastRequest = useRef<{ title: string; graphType: ProjectGraphType; requestId: string } | null>(null);
-  const [title, setTitle] = useState('');
-  const [graphType, setGraphType] = useState<ProjectGraphType>('classic');
+  const [resumed] = useState(() => readPending(vaultKey));
+  const lastRequest = useRef<PendingCreate | null>(resumed);
+  const [title, setTitle] = useState(resumed?.title ?? '');
+  const [graphType, setGraphType] = useState<ProjectGraphType>(resumed?.graphType ?? 'classic');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<{ message: string; operationId?: string }>();
-  const [needsReconcile, setNeedsReconcile] = useState(false);
+  const [needsReconcile, setNeedsReconcile] = useState(Boolean(resumed));
   useEffect(() => {
     if (!open) return;
     const element = dialog.current!;
@@ -25,9 +38,18 @@ export function ProjectCreateDialog({ open, onClose, onCreate }: {
     return () => { element.close(); previousFocus?.focus(); };
   }, [open]);
 
+  function remember(item: PendingCreate | null) {
+    lastRequest.current = item;
+    if (!vaultKey) return;
+    try {
+      const key = `relatlas:create:${vaultKey}`;
+      if (item) sessionStorage.setItem(key, JSON.stringify(item));
+      else sessionStorage.removeItem(key);
+    } catch { /* Keep the in-memory retry when browser storage is unavailable. */ }
+  }
   function resetForm() {
     setTitle(''); setGraphType('classic'); setError(undefined); setNeedsReconcile(false);
-    lastRequest.current = null;
+    remember(null);
   }
   const close = () => {
     if (!submitting) {
@@ -42,14 +64,19 @@ export function ProjectCreateDialog({ open, onClose, onCreate }: {
     setSubmitting(true); setError(undefined);
     try {
       const previous = lastRequest.current;
-      const requestId = previous?.title === normalizedTitle && previous.graphType === graphType ? previous.requestId : crypto.randomUUID();
-      lastRequest.current = { title: normalizedTitle, graphType, requestId };
-      await onCreate(normalizedTitle, graphType, requestId);
+      const item = previous?.title === normalizedTitle && previous.graphType === graphType
+        ? previous : { title: normalizedTitle, graphType, requestId: crypto.randomUUID() };
+      remember(item);
+      await onCreate(normalizedTitle, graphType, item.requestId);
       resetForm();
     } catch (error) {
       const reconcile = error instanceof ApiError
-        ? error.receipt ? error.receipt.fileEffect !== 'not_applied' : error.status >= 500 || error.code === 'INVALID_RESPONSE'
+        ? error.receipt ? error.receipt.fileEffect !== 'not_applied' : error.status >= 500 || error.code === 'INVALID_RESPONSE' || error.code === 'VAULT_CHANGED'
         : Boolean(lastRequest.current);
+      if (!reconcile) remember(null);
+      else if (lastRequest.current && error instanceof ApiError && error.receipt?.fileEffect === 'published') {
+        remember({ ...lastRequest.current, published: true });
+      }
       setNeedsReconcile(reconcile);
       setError({
         message: error instanceof Error ? error.message : '创建项目失败',
@@ -82,7 +109,7 @@ export function ProjectCreateDialog({ open, onClose, onCreate }: {
       </fieldset>
       <p id="project-create-note" className="project-create-note">项目和所选视图将保存到本地 Vault。</p>
       {error && <p className="error-banner" role="alert">{error.message}</p>}
-      {needsReconcile && <p className="project-create-note">上次操作可能已写入 Vault。核对时将沿用同一次请求，不会再创建一个项目。{error?.operationId && <>操作 ID <code>{error.operationId}</code></>}</p>}
+      {needsReconcile && <p className="project-create-note">{lastRequest.current?.published ? '项目文件已写入 Vault。' : '上次操作可能已写入 Vault。'}核对时将沿用同一次请求，不会再创建一个项目。{error?.operationId && <>操作 ID <code>{error.operationId}</code></>}</p>}
       <div className="project-create-actions"><button className="project-cancel" type="button" onClick={close} disabled={submitting}>{needsReconcile ? '关闭' : '取消'}</button><button className="project-submit" type="submit" disabled={submitting || !title.trim()}>{submitting ? needsReconcile ? '正在核对…' : '正在创建…' : needsReconcile ? '核对上次创建' : '创建项目'}</button></div>
     </form>
   </dialog>;

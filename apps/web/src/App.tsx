@@ -68,9 +68,12 @@ export function App() {
   const [size, setSize] = useState({ width: 700, height: 580 });
   const viewport = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const diagnosticsPanel = useRef<HTMLDetailsElement>(null);
   const revision = status?.revision;
   const sync = status?.sync;
   const syncLabel = sync?.state === 'stale' ? '索引滞后' : sync?.state === 'unavailable' ? '索引不可用' : '';
+  const capturedConflictCount = status?.diagnostics.filter(diagnostic =>
+    diagnostic.filePath.startsWith('.relatlas-project-operations/') && diagnostic.filePath.endsWith('/captured.md')).length ?? 0;
   const activeProjectId = view === 'classic' ? projectId : view === 'geographic' ? worldProjectId : null;
   const graphScope = activeProjectId ?? '';
   const scopedRevisions = view === 'global' ? undefined : status?.graphRevisions?.[view];
@@ -227,7 +230,7 @@ export function App() {
   }
   async function createProject(title: string, graphType: ProjectGraphType, requestId: string) {
     try {
-      const { project } = await saveProject({ title, graphType, requestId });
+      const { project } = await saveProject({ title, graphType, requestId }, status?.vaultKey);
       if (!project.projectStatus || project.projectStatus === 'active') {
         setProjects(current => [...current.filter(item => item.id !== project.id), project]);
       }
@@ -265,6 +268,12 @@ export function App() {
       <section className="page-heading"><div><div className="eyebrow">{info.subtitle}</div><h1><MathTitle text={currentProject?.title || (view === 'classic' ? '项目知识' : info.title)} /><span>{currentProject ? ` / ${info.title}` : ''}</span></h1><p>{info.description}</p></div><div className="heading-meta"><span className="outline-tag">{view === 'global' ? 'PROJECT LEVEL' : view === 'geographic' ? 'GEOGRAPHIC' : 'KNOWLEDGE GRAPH'}</span><span className="heading-revision">{revision ? `REV ${revision.slice(0, 7).toUpperCase()}` : '等待索引'}</span></div></section>
       {error && <div className="error-banner" role="alert">{error}。请检查 Core 服务或 Vault 诊断。</div>}
       {syncLabel && <div className="error-banner" role="status"><span>{syncLabel}{sync?.error ? ` · ${sync.error.message}` : ''}</span> <button type="button" className="index-rebuild" disabled={rebuilding} onClick={() => void reconcileIndex()}>{rebuilding ? '正在重新索引…' : '重新索引'}</button>{rebuildError && rebuildError !== sync?.error?.message && <span role="alert"> {rebuildError}</span>}</div>}
+      {capturedConflictCount > 0 && <div className="error-banner" role="status"><span>{capturedConflictCount} 条项目文件冲突需要核对，外部编辑已保留在恢复文件中。</span> <button type="button" className="index-rebuild" onClick={() => {
+        if (diagnosticsPanel.current) {
+          diagnosticsPanel.current.open = true;
+          diagnosticsPanel.current.scrollIntoView({ block: 'nearest' });
+        }
+      }}>查看冲突</button></div>}
       {viewNotice && <div className="error-banner" role="status">{viewNotice}</div>}
       <div className="workbench">
         <section className="graph-panel" aria-label={info.title}>
@@ -288,11 +297,11 @@ export function App() {
         })}</div></div> : <div className="detail-empty"><span className="empty-orbit"><CircleDot size={28} /></span><h3>每个连接，都有来处。</h3><p>选择一个节点，阅读它的内容、<br />来源，以及连接背后的理由。</p><div className="empty-tip"><span>01</span>在图中选择节点<br /><span>02</span>阅读来源与关系<br /><span>03</span>继续探索相关知识</div></div>}</aside>
       </div>
       <section className="summary-strip"><div><span className="metric-icon"><FileText size={17} /></span><span><small>知识对象</small><strong>{status?.nodeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><Network size={17} /></span><span><small>知识连接</small><strong>{status?.edgeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><FolderClosed size={17} /></span><span><small>项目空间</small><strong>{status?.projectCount ?? '—'}</strong></span></div><div className="index-status"><span className="metric-icon"><Sparkles size={17} /></span><span><small>索引状态</small><strong>{syncLabel || (status ? status.diagnostics.length ? `${status.diagnostics.length} 条诊断` : '已同步' : '等待服务')}</strong></span></div></section>
-      {status && status.diagnostics.length > 0 && <details className="diagnostics"><summary>查看 {status.diagnostics.length} 条 Vault 诊断</summary>{status.diagnostics.map((d, i) => <p key={i}><code>{d.filePath}</code> · {d.message}</p>)}</details>}
+      {status && status.diagnostics.length > 0 && <details className="diagnostics" ref={diagnosticsPanel}><summary>查看 {status.diagnostics.length} 条 Vault 诊断</summary>{status.diagnostics.map((d, i) => <p key={i}><code>{d.filePath}</code> · {d.message}</p>)}</details>}
       <footer className="app-footer"><span>RelAtlas / Personal Knowledge Space</span><span>{status?.demo ? '演示数据 · 人物、机构及合作关系均为虚构' : '本地知识 · 文件优先'}<span className="footer-separator">/</span>v0.1 Foundation</span></footer>
     </main>
     {settingsOpen && <SettingsDialog theme={theme} onTheme={setTheme} onClose={() => setSettingsOpen(false)} />}
-    <ProjectCreateDialog open={creatingProject} onClose={() => setCreatingProject(false)} onCreate={createProject} />
+    <ProjectCreateDialog key={status?.vaultKey ?? ''} vaultKey={status?.vaultKey} open={creatingProject} onClose={() => setCreatingProject(false)} onCreate={createProject} />
     {connecting && <div className="modal-backdrop" onClick={() => setConnecting(false)}><section className="connect-modal" role="dialog" aria-modal="true" aria-labelledby="connect-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><span className="eyebrow">HARNESS INDEPENDENT</span><button className="icon-button" aria-label="关闭接入说明" onClick={() => setConnecting(false)}><X size={18} /></button></div><h2 id="connect-title">把 Agent 连接到你的知识</h2><p>HTTP、MCP 与 CLI 访问同一个 Core。当前支持检索、读图、阅读与创建草稿。</p><h3>HTTP API</h3><pre>GET http://127.0.0.1:4310/api/v1/projects{'\n'}GET http://127.0.0.1:4310/api/v1/search?q=知识</pre><h3>MCP · stdio</h3><pre>{JSON.stringify({ mcpServers: { relatlas: { command: 'node', args: ['--import', 'tsx', 'packages/mcp/src/index.ts'], cwd: '你的工程绝对路径', env: { RELATLAS_API_URL: 'http://127.0.0.1:4310' } } } }, null, 2)}</pre><h3>CLI · 在工程根目录运行</h3><pre>npm run cli -- search 知识{'\n'}npm run cli -- global</pre><p className="modal-footnote">请先启动 Core，并将 MCP 配置中的 cwd 替换为实际工程目录。草稿写入 AI outputs/；原文覆盖、批量整理与原生模型运行器后续扩展。自定义端口后请同步调整连接地址。</p></section></div>}
   </div>;
 }

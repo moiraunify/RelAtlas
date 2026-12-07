@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseDocument, stringify } from 'yaml';
 import { metadataSchema, vaultSchemaVersion, type Diagnostic, type DraftInput, type MutationReceipt, type ProjectAction, type ProjectGraphType, type ProjectStatus } from '@relatlas/contracts';
 import { RelAtlasError } from './errors';
+import { copyReplacementMetadata, exchangeFiles, hasNativeFileOperations } from './native-files';
 
 const rootName = '.relatlas-project-operations';
 const draftRootName = '.relatlas-draft-operations';
@@ -27,9 +28,10 @@ type Journal = {
   state: JournalState;
   input?: { title: string; graphType: ProjectGraphType };
   draftInputRevision?: string;
+  exchangeCandidate?: { device: string; inode: string };
 };
 
-type FileEvidence = { kind: 'missing' | 'other' } | { kind: 'file'; revision: string; objectId?: string };
+type FileEvidence = { kind: 'missing' | 'other' } | { kind: 'file'; revision: string; objectId?: string; device: string; inode: string };
 
 async function safeFile(vault: string, file: string) {
   if (!inside(vault, file) || !inside(vault, await realpath(path.dirname(file)))) throw new RelAtlasError('UNSAFE_PATH', '项目路径必须在 Vault 内', 403);
@@ -66,11 +68,14 @@ async function readJournal(vault: string, directory: string): Promise<Journal | 
   }
 }
 
-async function saveJournal(directory: string, record: Journal, state: JournalState) {
+async function saveJournal(directory: string, record: Journal, state: JournalState, reserve = false) {
   const staged = path.join(directory, `${randomUUID()}.json.tmp`);
   await writeFile(staged, JSON.stringify({ ...record, state }, null, 2), { encoding: 'utf8', flag: 'wx' });
-  try { await rename(staged, path.join(directory, 'operation.json')); }
-  catch (error) { await rm(staged, { force: true }).catch(() => {}); throw error; }
+  try {
+    const target = path.join(directory, 'operation.json');
+    if (reserve) await link(staged, target);
+    else await rename(staged, target);
+  } finally { await rm(staged, { force: true }).catch(() => {}); }
   record.state = state;
 }
 
@@ -98,6 +103,7 @@ function fileError(error: unknown, receipt: MutationReceipt): RelAtlasError {
     case 'EPERM':
     case 'EACCES': return new RelAtlasError('FILESYSTEM_PERMISSION_DENIED', `文件系统拒绝${objectLabel}文件操作，请检查权限或挂载策略。`, 500, receipt);
     case 'EEXIST':
+    case 'ESTALE':
     case 'ENOENT': return new RelAtlasError('REVISION_CONFLICT', `${objectLabel}路径发生变化，未覆盖其他文件。`, 409, { ...receipt, conflict: true });
     default: return new RelAtlasError('FILESYSTEM_WRITE_FAILED', `${objectLabel}文件操作失败，请依据写入结果和恢复资料核对。`, 500, receipt);
   }
@@ -106,12 +112,14 @@ function fileError(error: unknown, receipt: MutationReceipt): RelAtlasError {
 async function readEvidence(vault: string, file: string, kind: 'project' | 'note' = 'project'): Promise<FileEvidence> {
   if (!inside(vault, file)) throw new RelAtlasError('UNSAFE_PATH', '操作记录路径越界', 403);
   try {
-    if (!(await lstat(file)).isFile() || !inside(vault, await realpath(path.dirname(file)))) return { kind: 'other' };
+    const info = await lstat(file, { bigint: true });
+    if (!info.isFile() || !inside(vault, await realpath(path.dirname(file)))) return { kind: 'other' };
     const raw = await readFile(file, 'utf8');
     const body = frontmatter.exec(raw)?.[2];
     const doc = body === undefined ? undefined : parseDocument(body);
     const meta = doc && !doc.errors.length ? metadataSchema.safeParse(doc.toJS()) : undefined;
-    return { kind: 'file', revision: digest(raw), objectId: meta?.success && meta.data.type === kind ? meta.data.relatlas_id : undefined };
+    return { kind: 'file', revision: digest(raw), objectId: meta?.success && meta.data.type === kind ? meta.data.relatlas_id : undefined,
+      device: String(info.dev), inode: String(info.ino) };
   } catch (error) {
     if (errno(error) === 'ENOENT') return { kind: 'missing' };
     throw error;
@@ -152,31 +160,53 @@ export async function checkProjectRecovery(vaultPath: string, settleRecords = tr
     if (entry.name.startsWith('create-')) continue;
     const directory = path.join(root, entry.name);
     const record = await readJournal(vault, directory);
-    if (!record || record.action === 'create' || record.action === 'draft' || record.state !== 'prepared') continue;
+    if (!record || record.action === 'create' || record.action === 'draft') continue;
+    const recordPath = `${rootName}/${record.id}`;
+    const capturedPath = path.join(directory, 'captured.md');
+    const reportCapture = () => diagnostics.push({ filePath: `${recordPath}/captured.md`,
+      message: `原文件在捕获后发生修改。请比较操作前的 before.md、此捕获件与当前 ${record.filePath}，保留并人工合并。` });
+    if (record.state !== 'prepared') {
+      // An already-open external descriptor may write to this inode even after the operation succeeded.
+      if (settleRecords && record.expectedRevision && ['file_committed', 'indexed', 'published_conflict'].includes(record.state)) {
+        try {
+          await safeFile(vault, capturedPath);
+          if (digest(await readFile(capturedPath, 'utf8')) !== record.expectedRevision) reportCapture();
+        } catch (error) {
+          if (errno(error) !== 'ENOENT') diagnostics.push({ filePath: `${recordPath}/captured.md`, message: '无法核对已保留的旧文件，请检查操作记录和捕获件。' });
+        }
+      }
+      continue;
+    }
     const target = path.resolve(vault, record.filePath);
     const current = await readEvidence(vault, target);
-    const captured = await readEvidence(vault, path.join(directory, 'captured.md'));
+    const backup = await readEvidence(vault, capturedPath);
+    // Native exchange stages the candidate at captured.md, then swaps the two inodes in a single operation.
+    // Compare inode identity (not content): the displaced file can coincidentally contain the candidate bytes.
+    const notExchanged = record.exchangeCandidate && backup.kind === 'file'
+      && backup.device === record.exchangeCandidate.device && backup.inode === record.exchangeCandidate.inode;
+    const captured: FileEvidence = notExchanged ? { kind: 'missing' } : backup;
     let projectId = record.projectId ?? (captured.kind === 'file' ? captured.objectId : undefined);
     if (!projectId) {
       const before = await readEvidence(vault, path.join(directory, 'before.md'));
       projectId = before.kind === 'file' ? before.objectId : undefined;
     }
-    const recordPath = `${rootName}/${record.id}`;
     const captureChanged = captured.kind === 'file' && !!record.expectedRevision && captured.revision !== record.expectedRevision;
     const settle = async (state: JournalState) => {
       if (!settleRecords) return;
-      if (captureChanged) diagnostics.push({ filePath: `${recordPath}/captured.md`, message: '捕获的旧文件与操作前版本不同，已保留，请核对外部编辑。' });
+      if (captureChanged) reportCapture();
       try { await saveJournal(directory, record, state); }
       catch {
         // File evidence is conclusive. A journal update failure should not hide a readable project.
         diagnostics.push({ filePath: `${recordPath}/operation.json`, message: '已核对项目文件，但未能更新操作记录。下次重建将重新核对。' });
       }
     };
+    // It may just be a live writer just before exchange, so a scanner must not mark it abandoned.
+    if (notExchanged) continue;
     if (current.kind === 'file' && projectId && current.objectId === projectId && current.revision === record.revision) {
       await settle(captureChanged ? 'published_conflict' : 'file_committed');
     } else if (captured.kind === 'missing') {
       // No capture survives. No need to restore an old path if the editor moved it.
-      await settle('abandoned');
+      continue;
     } else if (current.kind === 'file' && projectId && current.objectId === projectId) {
       // The project survived at this path, but intervening writes cannot be attributed.
       await settle('conflict');
@@ -228,6 +258,39 @@ async function publishNewObject(vaultPath: string, request: CreateRequest, opera
   const vault = await realpath(vaultPath);
   let id = `${draft ? 'draft' : 'project'}-${randomUUID()}`;
   let directory: string | undefined, record: Journal | null = null;
+  const replay = async (existing: Journal, claimed = false): Promise<CreateResult | undefined> => {
+    const recordedId = draft ? existing.noteId : existing.projectId;
+    if (existing.action !== request.action || !recordedId || !(draft ? existing.draftInputRevision : existing.input)) {
+      throw recoveryError(existing, `无法识别${objectLabel}创建操作记录。`);
+    }
+    const differentInput = request.action === 'draft'
+      ? existing.draftInputRevision !== draftInputRevision
+      : existing.input!.title !== request.title || existing.input!.graphType !== request.graphType;
+    if (differentInput) {
+      throw new RelAtlasError('IDEMPOTENCY_CONFLICT', `同一个请求 ID 已用于其他${objectLabel}创建参数。`, 409,
+        { operationId, fileEffect: 'not_applied', projection: 'unchanged', conflict: true });
+    }
+    id = recordedId;
+    const finish = (state: 'indexed') => saveJournal(directory!, existing, state);
+    if (existing.state === 'file_committed' || existing.state === 'indexed') {
+      return { id, receipt: { ...recordReceipt(existing, 'published'), replayed: true }, finish };
+    }
+    if (existing.state === 'publishing' || claimed) {
+      const target = path.resolve(vault, existing.filePath);
+      let observed: Extract<FileEvidence, { kind: 'file' }> | undefined;
+      try {
+        const current = await readEvidence(vault, target, kind);
+        observed = current.kind === 'file' && current.objectId === id ? current : await findObjectEvidence(vault, id, target, kind);
+      } catch (error) {
+        throw fileError(error, { ...recordReceipt(existing, 'unknown'), replayed: true });
+      }
+      if (!observed || observed.revision !== existing.revision) throw recoveryError(existing, `该${objectLabel}可能正在发布或需要核对；不会重复创建，请用同一请求 ID 查询。`,
+        { currentRevision: observed?.revision, replayed: true });
+      const receipt: MutationReceipt = { ...recordReceipt(existing, 'published'), currentRevision: observed.revision, replayed: true };
+      return { id, receipt, finish };
+    }
+    if (existing.state !== 'prepared' && existing.state !== 'abandoned') throw recoveryError(existing, `${objectLabel}创建记录需人工核对，不会重复创建。`);
+  };
   if (operationId) {
     const root = (await operationRoot(vault, true, journalRoot))!;
     directory = path.join(root, operationId);
@@ -238,38 +301,8 @@ async function publishNewObject(vaultPath: string, request: CreateRequest, opera
     }
     record = await readJournal(vault, directory);
     if (record) {
-      const recordedId = draft ? record.noteId : record.projectId;
-      if (record.action !== request.action || !recordedId || !(draft ? record.draftInputRevision : record.input)) {
-        throw recoveryError(record, `无法识别${objectLabel}创建操作记录。`);
-      }
-      const differentInput = request.action === 'draft'
-        ? record.draftInputRevision !== draftInputRevision
-        : record.input!.title !== request.title || record.input!.graphType !== request.graphType;
-      if (differentInput) {
-        throw new RelAtlasError('IDEMPOTENCY_CONFLICT', `同一个请求 ID 已用于其他${objectLabel}创建参数。`, 409,
-          { operationId, fileEffect: 'not_applied', projection: 'unchanged', conflict: true });
-      }
-      id = recordedId;
-      if (record.state === 'file_committed' || record.state === 'indexed') {
-        return { id, receipt: { ...recordReceipt(record, 'published'), replayed: true }, finish: (state: 'indexed') => saveJournal(directory!, record!, state) };
-      }
-      if (record.state === 'publishing') {
-        const target = path.resolve(vault, record.filePath);
-        let observed: Extract<FileEvidence, { kind: 'file' }> | undefined;
-        try {
-          const current = await readEvidence(vault, target, kind);
-          observed = current.kind === 'file' && current.objectId === id ? current : await findObjectEvidence(vault, id, target, kind);
-        } catch (error) {
-          throw fileError(error, { ...recordReceipt(record, 'unknown'), replayed: true });
-        }
-        if (!observed || observed.revision !== record.revision) throw recoveryError(record, `无法确认该创建操作是否发布过，不会重复创建，请先核对${objectLabel}。`,
-          { currentRevision: observed?.revision, replayed: true });
-        const receipt: MutationReceipt = { ...recordReceipt(record, 'published'), currentRevision: observed.revision, replayed: true };
-        try { await saveJournal(directory, record, 'file_committed'); }
-        catch { receipt.journalPending = true; }
-        return { id, receipt, finish: (state: 'indexed') => saveJournal(directory!, record!, state) };
-      }
-      if (record.state !== 'prepared' && record.state !== 'abandoned') throw recoveryError(record, `${objectLabel}创建记录需人工核对，不会重复创建。`);
+      const result = await replay(record);
+      if (result) return result;
     }
   }
   const targetDirectory = path.join(vault, folder);
@@ -293,14 +326,19 @@ async function publishNewObject(vaultPath: string, request: CreateRequest, opera
     fileEffect: 'not_applied', projection: 'unchanged',
   };
   const stage = path.join(targetDirectory, `.${id}.${randomUUID()}.tmp`);
-  let stagingCreated = false, publishing = false, failure: unknown;
+  let stagingCreated = false, publishing = false, ownClaim: string | undefined;
   try {
     if (request.action === 'draft') await request.beforePublish();
     if (directory && !record) {
       record = { version: 2, id: operationId!, ...identity, action: request.action, filePath, revision,
         state: 'prepared', createdAt: new Date().toISOString(), ...(request.action === 'draft'
           ? { draftInputRevision } : { input: { title: request.title, graphType: request.graphType } }) };
-      await saveJournal(directory, record, 'prepared');
+      // Only the first complete reservation binds the request key to an object ID and input.
+      try { await saveJournal(directory, record, 'prepared', true); }
+      catch (error) {
+        if (errno(error) !== 'EEXIST') throw error;
+        return publishNewObject(vault, request, operationId);
+      }
     }
     await mkdir(targetDirectory, { recursive: true });
     if (!(await lstat(targetDirectory)).isDirectory() || path.relative(targetDirectory, await realpath(targetDirectory)) !== '') {
@@ -320,6 +358,18 @@ async function publishNewObject(vaultPath: string, request: CreateRequest, opera
     try { await staged.writeFile(candidate, 'utf8'); }
     finally { await staged.close(); }
     if (directory && record) {
+      // Claim an attempt even if two callers observed the already-reserved state as prepared.
+      // Once a publish is attempted this marker stays, so a moved file cannot be recreated on a retry.
+      const claimPath = path.join(directory, 'publish.claim');
+      let marker;
+      try { marker = await open(claimPath, 'wx', 0o600); ownClaim = claimPath; }
+      catch (error) {
+        if (errno(error) !== 'EEXIST') throw error;
+        const existing = await readJournal(vault, directory);
+        if (!existing) throw recoveryError(record, '找不到已预约的创建记录，请核对操作目录。');
+        return (await replay(existing, true))!;
+      }
+      await marker.close();
       record.revision = revision;
       await saveJournal(directory, record, 'publishing');
     }
@@ -331,18 +381,16 @@ async function publishNewObject(vaultPath: string, request: CreateRequest, opera
       catch { receipt.journalPending = true; }
     }
   } catch (error) {
-    failure = error;
-    if (publishing && directory && record) {
-      try { await saveJournal(directory, record, 'abandoned'); }
-      catch { receipt.journalPending = true; }
-    }
+    if (publishing && directory && record && receipt.fileEffect !== 'published') Object.assign(receipt,
+      { fileEffect: 'unknown', projection: 'unknown' });
+    throw fileError(error, receipt);
   } finally {
+    if (ownClaim && !publishing) await rm(ownClaim, { force: true }).catch(() => {});
     if (stagingCreated) {
       try { await rm(stage, { force: true }); }
       catch { receipt.cleanupPending = true; }
     }
   }
-  if (failure) throw fileError(failure, receipt);
   return { id, receipt, filePath, finish: directory ? finish : undefined };
 }
 
@@ -372,30 +420,51 @@ export async function writeProjectStatus(vaultPath: string, filePath: string, ex
   const save = (state: JournalState) => saveJournal(directory, record, state);
   const stage = path.join(directory, 'after.md');
   const captured = path.join(directory, 'captured.md');
+  const native = hasNativeFileOperations();
   let captureStarted = false;
   try {
     await mkdir(directory, { mode: 0o700 });
     await writeFile(path.join(directory, 'before.md'), before, { flag: 'wx', mode: 0o600 });
-    await writeFile(stage, after, { flag: 'wx', mode: 0o600 });
+    await writeFile(native ? captured : stage, after, { flag: 'wx', mode: 0o600 });
+    if (native) {
+      const staged = await lstat(captured, { bigint: true });
+      record.exchangeCandidate = { device: String(staged.dev), inode: String(staged.ino) };
+    }
     await save('prepared');
-    // Fail before capture if the current filesystem cannot publish without overwriting.
-    const probe = path.join(path.dirname(file), `.relatlas-project-probe-${id}`);
-    if (!inside(vault, await realpath(path.dirname(probe)))) throw new RelAtlasError('UNSAFE_PATH', '项目目录发生变化', 403);
-    await link(stage, probe);
-    await unlink(probe);
-    await safeFile(vault, file);
-    await rename(file, captured);
-    captureStarted = true;
-    const original = await safeFile(vault, captured);
-    if (digest(await readFile(captured, 'utf8')) !== expectedRevision) throw new RelAtlasError('REVISION_CONFLICT', '捕获项目文件时检测到外部修改', 409,
-      { ...receipt, conflict: true });
-    // The published inode belongs to the candidate; copy the original access mode explicitly.
-    if (process.platform !== 'win32') await chmod(stage, original.mode & 0o777);
-    if (!inside(vault, await realpath(path.dirname(file)))) throw new RelAtlasError('UNSAFE_PATH', '项目目录发生变化', 403);
-    await link(stage, file);
-    Object.assign(receipt, { fileEffect: 'published', projection: 'pending', currentRevision: record.revision });
-    try { await unlink(stage); }
-    catch { receipt.cleanupPending = true; }
+    let exchanged = false;
+    if (native) {
+      await safeFile(vault, file);
+      const latest = digest(await readFile(file, 'utf8'));
+      if (latest !== expectedRevision) throw new RelAtlasError('REVISION_CONFLICT', '项目已被修改，请重新读取后重试', 409,
+        { ...receipt, conflict: true, currentRevision: latest });
+      exchanged = exchangeFiles(captured, file);
+      if (exchanged) Object.assign(receipt, { fileEffect: 'published', projection: 'pending', currentRevision: record.revision });
+      else {
+        // The filesystem does not support exchange. Use the prior no-overwrite protocol, not a plain replacement.
+        await rename(captured, stage);
+        delete record.exchangeCandidate;
+        await save('prepared');
+      }
+    }
+    if (!exchanged) {
+      // Fail before capture if the current filesystem cannot publish without overwriting.
+      const probe = path.join(path.dirname(file), `.relatlas-project-probe-${id}`);
+      if (!inside(vault, await realpath(path.dirname(probe)))) throw new RelAtlasError('UNSAFE_PATH', '项目目录发生变化', 403);
+      await link(stage, probe);
+      await unlink(probe);
+      await safeFile(vault, file);
+      await rename(file, captured);
+      captureStarted = true;
+      const original = await safeFile(vault, captured);
+      if (digest(await readFile(captured, 'utf8')) !== expectedRevision) throw new RelAtlasError('REVISION_CONFLICT', '捕获项目文件时检测到外部修改', 409,
+        { ...receipt, conflict: true });
+      if (!copyReplacementMetadata(captured, stage) && process.platform !== 'win32') await chmod(stage, original.mode & 0o777);
+      if (!inside(vault, await realpath(path.dirname(file)))) throw new RelAtlasError('UNSAFE_PATH', '项目目录发生变化', 403);
+      await link(stage, file);
+      Object.assign(receipt, { fileEffect: 'published', projection: 'pending', currentRevision: record.revision });
+      try { await unlink(stage); }
+      catch { receipt.cleanupPending = true; }
+    }
     if (digest(await readFile(captured, 'utf8')) !== expectedRevision) throw new RelAtlasError('REVISION_CONFLICT',
       '项目文件已发布，但外部编辑器仍在写入旧文件；请根据 captured.md 人工合并。', 409, { ...receipt, conflict: true });
     try { await save('file_committed'); }

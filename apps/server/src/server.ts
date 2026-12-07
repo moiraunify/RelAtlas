@@ -6,8 +6,12 @@ import { z } from 'zod';
 import { RelAtlasError, type KnowledgeStore } from '@relatlas/core';
 import { draftInputSchema, projectStatusSchema, projectCreateSchema, projectMutationSchema } from '@relatlas/contracts';
 
-export function createServer(store: KnowledgeStore, webRoot?: string) {
+export function createServer(store: KnowledgeStore, webRoot?: string, options: {
+  vaultKey?: string;
+  onIndexPending?: () => void;
+} = {}) {
   const app = Fastify({ logger: false, bodyLimit: 150_000 });
+  const status = () => ({ name: 'RelAtlas', version: '0.1.0', ...store.status(), ...(options.vaultKey && { vaultKey: options.vaultKey }) });
   const querySchema = z.object({ projectId: z.string().optional() });
   app.addHook('onRequest', async (request, reply) => {
     const origin = request.headers.origin;
@@ -21,7 +25,10 @@ export function createServer(store: KnowledgeStore, webRoot?: string) {
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError) return reply.code(400).send({ error: { code: 'INVALID_INPUT', message: error.issues.map(i => i.message).join('; ') } });
-    if (error instanceof RelAtlasError) return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message, ...(error.receipt && { receipt: error.receipt }) } });
+    if (error instanceof RelAtlasError) {
+      if (error.receipt?.fileEffect === 'published' && error.receipt.projection === 'pending' && !error.receipt.recoveryRequired) options.onIndexPending?.();
+      return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message, ...(error.receipt && { receipt: error.receipt }) } });
+    }
     const statusCode = (error as { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) return reply.code(statusCode).send({ error: { code: 'BAD_REQUEST', message: '请求格式不正确' } });
     app.log.error(error);
@@ -31,20 +38,24 @@ export function createServer(store: KnowledgeStore, webRoot?: string) {
     const route = request.routeOptions.url;
     if (route?.startsWith('/api/v1/') && route !== '/api/v1/status' && route !== '/api/v1/index/rebuild') store.requireSnapshot();
   });
-  app.get('/api/v1/status', async () => ({ name: 'RelAtlas', version: '0.1.0', ...store.status() }));
+  app.get('/api/v1/status', async () => status());
   app.post('/api/v1/index/rebuild', async () => {
     try { await store.reload(); }
     catch (error) {
       if (error instanceof RelAtlasError) throw error;
       throw new RelAtlasError('INDEX_UPDATE_FAILED', '无法更新知识索引，请检查服务日志。', 503);
     }
-    return { name: 'RelAtlas', version: '0.1.0', ...store.status() };
+    return status();
   });
   app.get('/api/v1/projects', async request => {
     const { status } = z.object({ status: z.union([projectStatusSchema, z.literal('all')]).default('active') }).parse(request.query);
     return { projects: store.projects(status) };
   });
   app.post('/api/v1/projects', async (request, reply) => {
+    const expectedVault = request.headers['x-relatlas-vault-key'];
+    if (options.vaultKey && expectedVault !== undefined && expectedVault !== options.vaultKey) {
+      throw new RelAtlasError('VAULT_CHANGED', '当前 Vault 已切换，未执行原创建请求。', 409);
+    }
     const result = await store.createProject(projectCreateSchema.parse(request.body));
     return reply.code(result.receipt.replayed ? 200 : 201).send(result);
   });

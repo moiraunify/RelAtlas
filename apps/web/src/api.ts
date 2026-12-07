@@ -3,6 +3,7 @@ import type { Diagnostic, GraphRevisions, IndexSync, MutationReceipt, ProjectCre
 export type Status = {
   name: string; version: string; nodeCount: number; edgeCount: number; projectCount: number;
   revision: string; diagnostics: Diagnostic[]; demo: boolean;
+  vaultKey?: string;
   sync?: IndexSync;
   graphRevisions?: GraphRevisions;
 };
@@ -33,8 +34,8 @@ export function rebuildIndex() {
   return request<Status>('/index/rebuild', { method: 'POST' });
 }
 
-export function createProject(input: ProjectCreateInput) {
+export function createProject(input: ProjectCreateInput, vaultKey?: string) {
   return request<ProjectCreateResult>('/projects', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(vaultKey && { 'X-RelAtlas-Vault-Key': vaultKey }) }, body: JSON.stringify(input),
   });
 }

@@ -125,6 +125,7 @@ export class KnowledgeStore {
   private indexGeneration = 0;
   private indexedGeneration = 0;
   private fullRebuildGeneration = 0;
+  private recoveryGeneration = 0;
   private indexError?: NonNullable<IndexSync['error']>;
   constructor(public readonly vaultPath: string, private readonly index?: IndexPersistence) {}
 
@@ -155,6 +156,8 @@ export class KnowledgeStore {
 
   markIndexStale() { this.fullRebuildGeneration = ++this.indexGeneration; }
 
+  markProjectRecoveryDirty() { this.recoveryGeneration = ++this.indexGeneration; }
+
   private indexSync(): IndexSync {
     const state = !this.revision ? 'unavailable' : this.indexedGeneration !== this.indexGeneration || this.indexError ? 'stale' : 'current';
     return { state, ...(this.indexError && { error: this.indexError }) };
@@ -170,7 +173,7 @@ export class KnowledgeStore {
     const generation = this.indexGeneration;
     const requireFull = !this.revision || this.fullRebuildGeneration > this.indexedGeneration;
     const paths = mode === 'dirty' && !requireFull ? [...this.dirtyPaths] : undefined;
-    if (paths?.length === 0) return;
+    if (paths?.length === 0 && this.recoveryGeneration <= this.indexedGeneration) return;
     try {
       await this.buildSnapshot(paths, mode === 'full' || requireFull);
       for (const [filePath, change] of this.dirtyPaths) if (change.generation <= generation) this.dirtyPaths.delete(filePath);
