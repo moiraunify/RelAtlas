@@ -33,6 +33,27 @@ try{
  const geo=(await api('create_draft',{title:'位置',kind:'place',markdown:'坐标',projectIds:['llm_math'],location:{lat:39,lng:116},requestId:crypto.randomUUID()})).v;
  await api('create_draft',{title:'实体',kind:'person',markdown:'地点',projectIds:['llm_math'],relations:[{target:geo.id,type:'located_in',reason:'坐标测试'}],requestId:crypto.randomUUID()});
  assert.equal((await api('get_geographic_graph',{})).v.markers.length,1);
+ // Check the unmodified graph clients' HTTP contracts against the MCP results.
+ const getWeb=async(path,owner='one')=>worker.fetch(new Request('https://local/api/v1'+path,{headers:{'oai-authenticated-user-id':owner}}),env);
+ const status=await (await getWeb('/status')).json(); assert.equal(status.sync.state,'current');
+ const projects=await (await getWeb('/projects')).json();assert.ok(projects.projects.some(p=>p.id===project.id));
+ assert.ok((await (await getWeb('/search?q='+encodeURIComponent(n.markdown))).json()).hits.some(h=>h.node.id===a.id));
+ for(const [path,name,args] of [
+   ['/graphs/global','get_global_graph',{}],['/graphs/classic?projectId=llm_math','get_project_graph',{projectId:'llm_math'}],
+   ['/graphs/geographic','get_geographic_graph',{}],['/graphs/geographic?projectId=llm_math','get_geographic_graph',{projectId:'llm_math'}],
+ ]) assert.deepEqual(await (await getWeb(path)).json(),(await api(name,args)).v);
+ const detail=await (await getWeb('/nodes/'+a.id)).json();
+ assert.equal(detail.markdown,n.markdown);assert.ok(Array.isArray(detail.relatedNodes));
+ assert.equal((await getWeb('/nodes/'+a.id,'two')).status,404);assert.equal((await getWeb('/projects','')).status,401);
+ const geoProject={title:'Web geographic project',graphType:'geographic',requestId:crypto.randomUUID()};
+ const created=await req('/api/v1/projects',geoProject);assert.equal(created.status,201);
+ const createdData=await created.json();assert.equal(createdData.project.graphType,'geographic');
+ assert.equal((await (await req('/api/v1/projects',geoProject)).json()).receipt.replayed,true);
+ assert.equal((await api('list_projects',{})).v.find(p=>p.id===createdData.project.id).graphType,'geographic');
+ const html=await (await worker.fetch(new Request('https://local/'),env)).text();
+ assert.match(html,/id="root"/);assert.doesNotMatch(html,/world\.js/);
+ const script=html.match(/src="([^"]+\.js)"/)[1];
+ assert.ok((await (await worker.fetch(new Request('https://local'+script),env)).text()).length>10000);
  console.log('Verified 116 nodes, 282 edges, 9 MCP tools, browser/MCP round trip, storage reopen, race, replay, account isolation, project/global/geographic projections.');
 }finally{await rm(dir,{recursive:true});}
 

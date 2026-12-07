@@ -1,3 +1,15 @@
+function searchNotes(notes,a){
+    const q=textField(a.query,'查询',300).trim().toLowerCase(),limit=a.limit??25;
+    check(Number.isInteger(limit)&&limit>=1&&limit<=100,'limit 需要在 1–100 之间');
+    const hits=[];
+    for(const [id,n] of notes){
+      if(a.projectId&&id!==a.projectId&&!n.meta.projects?.includes(a.projectId))continue;
+      const title=n.meta.title.toLowerCase(),body=n.text.toLowerCase(),at=body.indexOf(q);
+      const score=(title===q?12:title.includes(q)?7:0)+(id.toLowerCase().includes(q)?4:0)+(at>=0?2:0)+((n.meta.summary||'').toLowerCase().includes(q)?1:0)+((n.meta.tags||[]).join(' ').toLowerCase().includes(q)?1:0);
+      if(score)hits.push({id,title:n.meta.title,path:n.path,revision:n.revision,score,excerpt:n.text.slice(Math.max(0,at-32),Math.max(at,0)+130).trim()});
+    }
+    return hits.sort((x,y)=>y.score-x.score||x.id.localeCompare(y.id)).slice(0,limit);
+  }
 const string={type:'string'},projectIds={type:'array',items:string},uuid={type:'string',format:'uuid',description:'为一次写入意图生成 UUID，重试时使用同一 UUID 和相同参数。'};
 const relations={type:'array',description:'完整的显式出边列表。编辑前读取当前 relations 并保留仍需存在的关系。',items:{type:'object',properties:{target:string,type:{enum:relKinds},reason:string,status:{enum:['confirmed','suggested']}},required:['target','type','reason'],additionalProperties:false}};
 const locationField={anyOf:[{type:'null'},{type:'object',properties:{lat:{type:'number'},lng:{type:'number'},precision:{enum:['city','region','country','exact']}},required:['lat','lng'],additionalProperties:false}]};
@@ -12,7 +24,7 @@ const definitions=[
  tool('get_geographic_graph','读取地理落点与实体间连线，可按项目筛选。',{projectId:string}),
  tool('create_draft','在云端 Vault 的 AI outputs/ 新建一篇知识笔记。',{...contentFields,kind:{enum:kinds},requestId:uuid},['title','markdown','projectIds','requestId'],true),
  tool('update_note','修改一个已有节点，可同时修改其正文和显式关系；先读取原文与版本。',{id:string,expectedRevision:string,requestId:uuid,...contentFields},['id','expectedRevision','requestId'],true),
- tool('create_project','新建知识项目，返回稳定项目 ID。',{title:string,requestId:uuid},['title','requestId'],true)
+ tool('create_project','新建知识项目，返回稳定项目 ID。',{title:string,graphType:{enum:['classic','geographic']},requestId:uuid},['title','requestId'],true)
 ];
 function validateCall(def,a){
   check(a&&typeof a==='object'&&!Array.isArray(a),'参数必须为对象');
@@ -24,18 +36,7 @@ async function call(env,owner,name,a) {
   check(def,'工具不存在',404);validateCall(def,a);
   const notes=await catalog(env,owner);
   if(!def.annotations.readOnlyHint)return mutate(env,owner,name,a,notes);
-  if(name==='search_notes'){
-    const q=textField(a.query,'查询',300).trim().toLowerCase(),limit=a.limit??25;
-    check(Number.isInteger(limit)&&limit>=1&&limit<=100,'limit 需要在 1–100 之间');
-    const hits=[];
-    for(const [id,n] of notes){
-      if(a.projectId&&id!==a.projectId&&!n.meta.projects?.includes(a.projectId))continue;
-      const title=n.meta.title.toLowerCase(),body=n.text.toLowerCase(),at=body.indexOf(q);
-      const score=(title===q?12:title.includes(q)?7:0)+(id.toLowerCase().includes(q)?4:0)+(at>=0?2:0)+((n.meta.summary||'').toLowerCase().includes(q)?1:0)+((n.meta.tags||[]).join(' ').toLowerCase().includes(q)?1:0);
-      if(score)hits.push({id,title:n.meta.title,path:n.path,revision:n.revision,score,excerpt:n.text.slice(Math.max(0,at-32),Math.max(at,0)+130).trim()});
-    }
-    return hits.sort((x,y)=>y.score-x.score||x.id.localeCompare(y.id)).slice(0,limit);
-  }
+  if(name==='search_notes')return searchNotes(notes,a);
   const gd=await graphData(notes),v=gd.views;
   if(name==='read_note'){
     const n=notes.get(a.id);check(n,'节点不存在',404);const raw=await rawNote(env,n);
@@ -53,8 +54,7 @@ async function payload(req){
 }
 async function route(req,env) {
   const url=new URL(req.url),path=url.pathname,owner=req.headers.get('oai-authenticated-user-id');
-  if(req.method==='GET'&&path==='/')return new Response(pageHtml,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'" }});
-  if(req.method==='GET'&&assets[path]){const [body,type]=assets[path];return new Response(body,{headers:{'Content-Type':type,'Cache-Control':'private, no-cache','X-Content-Type-Options':'nosniff'}});}
+  if(req.method==='GET' && (path==='/' || Object.hasOwn(assets,path)))return webAsset(path);
   if(path==='/mcp'&&req.method==='POST'){
     const p=await payload(req);
     const reply=result=>json({jsonrpc:'2.0',id:p.id??null,result});
@@ -70,6 +70,7 @@ async function route(req,env) {
     return json({jsonrpc:'2.0',id:p.id??null,error:{code:-32601,message:'Unknown method'}});
   }
   check(owner,'请登录此私有站点',401);
+  if(path.startsWith('/api/v1/'))return webApi(req,env,owner,url);
   if(path==='/api/workspace'&&req.method==='GET'){
     const since=url.searchParams.get('since');
     if(since!==null){
@@ -104,4 +105,7 @@ async function route(req,env) {
   }
   throw new Fault(404,'找不到此页面');
 }
-export default {async fetch(req,env){try{return await route(req,env);}catch(e){return json({error:e instanceof Fault?e.message:'云端存储暂时不可用，请重试。'},e instanceof Fault?e.status:503);}}};
+export default {async fetch(req,env){try{return await route(req,env);}catch(e){if(new URL(req.url).pathname.startsWith('/api/v1/')){
+  const status=e instanceof Fault?e.status:503;
+  return json({error:{code:status===404?'NOT_FOUND':status===409?'CONFLICT':'REQUEST_FAILED',message:e instanceof Fault?e.message:'云端存储暂时不可用'}},status);
+}return json({error:e instanceof Fault?e.message:'云端存储暂时不可用，请重试。'},e instanceof Fault?e.status:503);}}};

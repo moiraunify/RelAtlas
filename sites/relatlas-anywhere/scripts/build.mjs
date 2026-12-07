@@ -1,18 +1,30 @@
-import fs from 'node:fs/promises';
-import {stripTypeScriptTypes} from 'node:module';
-const read=p=>fs.readFile(p,'utf8');
-const assets={};
-for(const [path,file,type] of [['/atlas.css','web/atlas.css','text/css'],['/app.js','web/app.js','text/javascript'],['/map.js','web/map.js','text/javascript'],['/world.js','web/world.js','text/javascript'],['/three.mjs','vendor/three.mjs','text/javascript'],['/orbit-controls.mjs','vendor/orbit-controls.mjs','text/javascript'],['/world.json','data/world.json','application/json'],['/katex.mjs','vendor/katex.mjs','text/javascript']]){
- assets[path]=[await read(file),type+'; charset=utf-8'];
-}
-for (const library of await fs.readdir('vendor/force')) {
-  for (const file of await fs.readdir('vendor/force/'+library+'/src')) {
-    const path='/force/'+library+'/src/'+file;
-    assets[path]=[await read('vendor'+path),'text/javascript; charset=utf-8'];
-  }
-}
-assets['/themes.js']=[stripTypeScriptTypes(await read('web/themes.ts')),'text/javascript; charset=utf-8'];
-const code=['const seedData='+await read('data/llm-math.json')+';', 'const assets='+JSON.stringify(assets)+';','const pageHtml='+JSON.stringify(await read('web/index.html'))+';', await read('worker/core.js'),stripTypeScriptTypes(await read('worker/views.ts')),await read('worker/service.js')].join('\n');
-await fs.mkdir('dist/server',{recursive:true});await fs.mkdir('dist/.openai',{recursive:true});
-await fs.writeFile('dist/server/index.js',code);await fs.copyFile('.openai/hosting.json','dist/.openai/hosting.json');
+import { readFile, writeFile, mkdir, readdir, copyFile, access } from 'node:fs/promises';
+import { resolve, join, extname } from 'node:path';
+import { stripTypeScriptTypes } from 'node:module';
+import { gzipSync } from 'node:zlib';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
+const site = fileURLToPath(new URL('../',import.meta.url));
+let repo = resolve(site,'../..');
+try { await access(join(repo,'apps/web/src/App.tsx')); }
+catch { repo = join(site,'upstream'); }
+execFileSync(process.platform === 'win32'?'npm.cmd':'npm',['run','build','-w','@relatlas/web','--','--mode','sites'],{cwd:repo,stdio:'inherit'});
+const root = join(repo,'apps/web/dist');
+const mime = {'.html':'text/html; charset=utf-8','.svg':'image/svg+xml','.js':'text/javascript; charset=utf-8',
+  '.css':'text/css; charset=utf-8','.bin':'application/octet-stream','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf'};
+const assets = {};
+for (const name of await readdir(root,{recursive:true})) {
+  const type = mime[extname(name)];
+  if (!type) continue;
+  const bytes = await readFile(join(root,name));
+  assets['/'+name.split('\\').join('/')] = [gzipSync(bytes,{level:9}).toString('base64'),type];
+}
+const source = async name=>readFile(join(site,name),'utf8');
+const code = ['const seedData='+await source('data/llm-math.json')+';',
+  'const assets='+JSON.stringify(assets)+';',await source('worker/assets.js'), await source('worker/core.js'),
+  stripTypeScriptTypes(await source('worker/views.ts')),await source('worker/web-api.js'),await source('worker/service.js')];
+await mkdir(join(site,'dist/server'),{recursive:true});
+await mkdir(join(site,'dist/.openai'),{recursive:true});
+await writeFile(join(site,'dist/server/index.js'),code.join('\n'));
+await copyFile(join(site,'.openai/hosting.json'),join(site,'dist/.openai/hosting.json'));

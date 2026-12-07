@@ -117,7 +117,13 @@ async function mutate(env,owner,action,a,notes) {
   if(a.location!==undefined){if(a.location===null)delete m.location;else m.location=a.location;}
   if(a.summary!==undefined)m.summary=textField(a.summary,'摘要',2000,true);
   if(a.connectToProject!==undefined){check(typeof a.connectToProject==='boolean','中心连线值无效');m.connect_to_project=a.connectToProject;}
-  if(project)m.project_status='active';
+  if(project){
+    m.project_status='active';
+    if(a.graphType!==undefined){
+      check(['classic','geographic'].includes(a.graphType),'项目图类型无效');
+      m.project_graph_type=a.graphType;
+    }
+  }
   check(m.type==='project'||kinds.includes(m.type),'节点类型无效');
   checkRefs(m,notes,id);
   const body=a.markdown!==undefined?textField(a.markdown,'正文',100000,edit||project):(edit?old.text:project?'# '+m.title:undefined);

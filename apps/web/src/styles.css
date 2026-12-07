@@ -111,3 +111,21 @@
 .math-title { overflow-wrap: anywhere; }
 .graph-math-label { font: 500 0px Microsoft YaHei, sans-serif; white-space: nowrap; text-align: center; pointer-events: auto; cursor: pointer; text-shadow: 0 1px 3px #000; }
 .graph-tooltip .katex { font-size: 1.1em; }
+
+.mobile-project-picker{display:none}
+.cloud-action,.cloud-editor button{color:var(--ui-text,#cbd6e9);background:var(--ui-raised,#172132);border:1px solid var(--ui-border,#344154);border-radius:6px;padding:.45rem .7rem;white-space:nowrap}
+.cloud-note-actions{display:flex;align-items:center;gap:1rem;margin-bottom:1rem}
+.cloud-note-actions a{color:var(--ui-link,#a8bfea);font-size:.8rem}
+.cloud-editor{width:min(32rem,94vw);max-height:88dvh;overflow:auto;color:var(--ui-text,#cbd6e9);background:var(--ui-raised,#101722);border:1px solid var(--ui-border,#324055);border-radius:.75rem;padding:1.25rem}
+.cloud-editor::backdrop{background:#03070dbf}
+.cloud-editor form,.cloud-editor label{display:grid;gap:.5rem}
+.cloud-editor form{gap:1rem}
+.cloud-editor input,.cloud-editor select,.cloud-editor textarea,.mobile-project-picker select{min-width:0;width:100%;background:var(--ui-surface,#151c29);color:inherit;border:1px solid var(--ui-border,#344154);border-radius:5px;padding:.5rem;font:inherit}
+.cloud-editor textarea{resize:vertical}
+.cloud-editor fieldset{border:1px solid var(--ui-border,#344154);display:grid;gap:.6rem;margin:.5rem 0}
+@media(max-width:600px){
+  .mobile-project-picker{display:flex;align-items:center;gap:.75rem;font-size:.8rem;color:var(--ui-muted,#8999ae);margin-top:.8rem;white-space:nowrap}
+  .mobile-project-picker select{font-size:1rem;max-width:22rem}
+  .cloud-editor input,.cloud-editor textarea,.cloud-editor select,.search-container input{font-size:16px}
+  .topbar .search-container{min-width:0}.cloud-action{font-size:.8rem}
+}
