@@ -132,3 +132,29 @@ test('invalid preferences and unavailable browser storage leave themes usable', 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('graph appearance controls are independent, persistent, and keep the graph canvas', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.graph-render')).toBeVisible({ timeout: 15_000 });
+  const canvas = await page.locator('.graph-render canvas').elementHandle();
+  const dialog = page.getByRole('dialog', { name: '设置' });
+  const appearance = () => dialog.getByRole('button', { name: '图谱外观', exact: true }).click();
+  const sliders = ['节点大小', '节点亮度', '边宽', '边亮度'].map(name => dialog.getByRole('slider', { name, exact: true }));
+  await open(page);
+  await appearance();
+  for (const slider of sliders) await expect(slider).toHaveValue('100');
+  await sliders[0].press('End');
+  for (const slider of sliders.slice(1)) await expect(slider).toHaveValue('100');
+  for (const slider of sliders.slice(1)) await slider.press('End');
+  const adjusted = ['250', '200', '300', '250'];
+  for (const [i, slider] of sliders.entries()) await expect(slider).toHaveValue(adjusted[i]);
+  await expect(page.locator('.graph-stage')).toHaveAttribute('aria-busy', 'false');
+  expect(await canvas!.evaluate(node => node === document.querySelector('.graph-render canvas'))).toBe(true);
+
+  await page.reload();
+  await open(page);
+  await appearance();
+  for (const [i, slider] of sliders.entries()) await expect(slider).toHaveValue(adjusted[i]);
+  await dialog.getByRole('button', { name: '恢复默认' }).click();
+  for (const slider of sliders) await expect(slider).toHaveValue('100');
+});

@@ -10,6 +10,7 @@ import { useReleaseSelection } from './graphics/useReleaseSelection';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { hasTitleMath, titleHtml } from './MathTitle';
 import { labelSpriteHeight, labelWorldFontSize, projectedLabelFontSize } from './graph/label-scale';
+import type { GraphAppearance } from './graph/appearance';
 
 const nativeClickHandledOnRelease = () => {};
 
@@ -26,8 +27,8 @@ function glowTexture() {
   return new CanvasTexture(canvas);
 }
 
-export function GraphView({ data, selectedId, onSelect, width, height, global, fitKey, rotating, active, palette }: {
-  data: GraphData; selectedId: string | null; onSelect: (id: string) => void; width: number; height: number; global: boolean; fitKey: number; rotating: boolean; active: boolean; palette: ScenePalette;
+export function GraphView({ data, selectedId, onSelect, width, height, global, fitKey, rotating, active, palette, appearance }: {
+  data: GraphData; selectedId: string | null; onSelect: (id: string) => void; width: number; height: number; global: boolean; fitKey: number; rotating: boolean; active: boolean; palette: ScenePalette; appearance: GraphAppearance;
 }) {
   const ref = useRef<ForceGraphMethods<RenderNode, RenderLink>>(undefined);
   const texture = useMemo(glowTexture, []);
@@ -54,6 +55,8 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     return [renderer];
   }, []);
   const paletteRef = useRef(palette);
+  const { nodeSize, nodeBrightness, edgeWidth, edgeBrightness } = appearance;
+  const nodeStyleRef = useRef({ nodeSize, nodeBrightness });
   const graph = useMemo(() => ({ nodes: data.nodes.map<RenderNode>(n => ({ ...n })), links: data.edges.map<RenderLink>(e => ({ ...e })) }), [data]);
   const [settledGraph, setSettledGraph] = useState<typeof graph | null>(null);
   const [initializedGraph, setInitializedGraph] = useState<typeof graph | null>(null);
@@ -76,6 +79,11 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     paletteRef.current = palette;
     for (const object of objects.values()) object.userData.recolor?.(palette);
   }, [objects, palette]);
+  useEffect(() => {
+    const style = { nodeSize, nodeBrightness };
+    nodeStyleRef.current = style;
+    for (const object of objects.values()) object.userData.applyNodeStyle?.(style);
+  }, [objects, nodeSize, nodeBrightness]);
   const linkColor = useCallback((link: RenderLink) => link.status === 'suggested' ? palette.suggested : palette.edge, [palette]);
   useEffect(() => {
     const renderer = ref.current?.renderer();
@@ -169,20 +177,32 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
       label.scale.set(global ? 43 : 34, labelSpriteHeight(global), 1); label.position.y = -(size + (global ? 6 : 4)); group.add(label);
       }
     }
-    group.userData.recolor = (next: ScenePalette) => {
+    function recolorNode(next: ScenePalette, brightness: number) {
       const nextColor = active ? next.selected : resolveNodeColor(node.kind, next);
+      sphere.material.color.set(nextColor).multiplyScalar(brightness / 100);
+      halo.material.color.copy(sphere.material.color);
+      halo.material.opacity = Math.min(1, (active ? 0.6 : 0.23) * brightness / 100);
+    }
+    group.userData.applyNodeStyle = (style: typeof nodeStyleRef.current) => {
+      const scale = style.nodeSize / 100;
+      sphere.scale.setScalar(scale);
+      halo.scale.setScalar(size * scale * 9);
+      for (const child of group.children) {
+        if (child !== sphere && child !== halo) child.position.y = -(size * scale + (global ? 6 : 4));
+      }
+      recolorNode(paletteRef.current, style.nodeBrightness);
+    };
+    group.userData.applyNodeStyle(nodeStyleRef.current);
+    group.userData.recolor = (next: ScenePalette) => {
+      recolorNode(next, nodeStyleRef.current.nodeBrightness);
       group.children.forEach(child => {
         if (child instanceof CSS2DObject) child.element.style.color = active ? next.highlight : next.label;
-        if (child instanceof Mesh) (child.material as MeshBasicMaterial).color.set(nextColor);
-        if (child instanceof Sprite) {
-          if (child.material.map === texture) child.material.color.set(nextColor);
-          else {
-            const map = child.material.map as CanvasTexture, canvas = map.image as HTMLCanvasElement;
-            const ctx = canvas.getContext('2d')!;
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.fillStyle = active ? next.highlight : next.label;
-            ctx.fillText(node.title.slice(0, 18), 320, 60); map.needsUpdate = true;
-          }
+        if (child instanceof Sprite && child !== halo) {
+          const map = child.material.map as CanvasTexture, canvas = map.image as HTMLCanvasElement;
+          const ctx = canvas.getContext('2d')!;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = active ? next.highlight : next.label;
+          ctx.fillText(node.title.slice(0, 18), 320, 60); map.needsUpdate = true;
         }
       });
     };
@@ -213,7 +233,8 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     onEngineTick={onEngineTick} onEngineStop={onEngineStop} nodeThreeObject={nodeThreeObject}
     nodeLabel={nodeLabel}
     linkColor={linkColor}
-    linkOpacity={global ? Math.max(.36, palette.edgeOpacity) : palette.edgeOpacity} linkWidth={global ? 0.45 : 0.12}
+    linkOpacity={Math.min(1, (global ? Math.max(.36, palette.edgeOpacity) : palette.edgeOpacity) * edgeBrightness / 100)}
+    linkWidth={(global ? 0.45 : 0.12) * edgeWidth / 100}
     onNodeClick={nativeClickHandledOnRelease}
     onNodeDrag={node => selection.dragged(node.id)}
   /></div>

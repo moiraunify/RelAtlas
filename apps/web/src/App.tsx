@@ -13,6 +13,7 @@ import { ProjectCreateDialog } from './ProjectCreateDialog';
 import { useSidebarResize } from './useSidebarResize';
 import { useTheme } from './useTheme';
 import { SettingsDialog } from './SettingsDialog';
+import { useGraphAppearance } from './graph/appearance';
 
 const loadGraphView = () => import('./GraphView');
 const loadGlobeView = () => import('./GlobeView');
@@ -35,6 +36,7 @@ const viewInfo = {
 export function App() {
   const sidebar = useSidebarResize();
   const { theme, setTheme } = useTheme();
+  const { appearance, setAppearance } = useGraphAppearance();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [view, setView] = useState<View>('classic');
   const [projects, setProjects] = useState<Project[]>([]);
@@ -280,8 +282,8 @@ export function App() {
           <div className="panel-top"><div><CircleDot size={14} /><strong>{info.title}</strong><span className="live-label">LIVE</span></div><div className="canvas-tools"><button className={`icon-button ${rotating ? 'enabled' : ''}`} aria-label={rotating ? '暂停旋转' : '自动旋转'} onClick={() => setRotating(!rotating)}>{rotating ? <Pause size={14} /> : <Play size={14} />}</button><button className="icon-button" aria-label="适应视图" onClick={() => view === 'geographic' ? setGeoFitKey(k => k + 1) : setGraphFitKeys(keys => ({ ...keys, [view]: keys[view] + 1 }))}><Maximize2 size={15} /></button></div></div>
           <div className="canvas-wrap" ref={viewport}>
             <CanvasBoundary key={view}>{canvasContent}</CanvasBoundary>
-            {GraphView && classicGraph && <div className="graph-slot" data-view="classic" style={{ display: view === 'classic' && classicGraph.projectId === projectId ? 'block' : 'none' }}><CanvasBoundary><GraphView palette={theme.palette} data={classicGraph.data} selectedId={selectedId} onSelect={select} {...size} global={false} fitKey={graphFitKeys.classic} rotating={rotating} active={view === 'classic' && classicGraph.projectId === projectId} /></CanvasBoundary></div>}
-            {GraphView && globalGraph && <div className="graph-slot" data-view="global" style={{ display: view === 'global' ? 'block' : 'none' }}><CanvasBoundary><GraphView palette={theme.palette} data={globalGraph} selectedId={selectedId} onSelect={select} {...size} global={true} fitKey={graphFitKeys.global} rotating={rotating} active={view === 'global'} /></CanvasBoundary></div>}
+            {GraphView && classicGraph && <div className="graph-slot" data-view="classic" style={{ display: view === 'classic' && classicGraph.projectId === projectId ? 'block' : 'none' }}><CanvasBoundary><GraphView palette={theme.palette} appearance={appearance} data={classicGraph.data} selectedId={selectedId} onSelect={select} {...size} global={false} fitKey={graphFitKeys.classic} rotating={rotating} active={view === 'classic' && classicGraph.projectId === projectId} /></CanvasBoundary></div>}
+            {GraphView && globalGraph && <div className="graph-slot" data-view="global" style={{ display: view === 'global' ? 'block' : 'none' }}><CanvasBoundary><GraphView palette={theme.palette} appearance={appearance} data={globalGraph} selectedId={selectedId} onSelect={select} {...size} global={true} fitKey={graphFitKeys.global} rotating={rotating} active={view === 'global'} /></CanvasBoundary></div>}
             {globeData && GlobeView && <div className="globe-slot" style={{ display: view === 'geographic' && geo ? 'block' : 'none' }}><CanvasBoundary><GlobeView palette={theme.palette} data={globeData} selectedId={selectedId} onSelect={select} {...size} fitKey={geoFitKey} rotating={rotating} active={view === 'geographic' && Boolean(geo)} /></CanvasBoundary></div>}
             {view === 'geographic' && geo && geo.markers.length === 0 && <div className="canvas-empty-notice" role="status">暂无已定位实体</div>}
             <div className="canvas-corner top-left"><span className="crosshair">+</span><span>{view === 'geographic' ? 'WGS84 · CITY PRECISION' : view === 'global' ? 'ONE SPACE · CONNECTED PROJECTS' : 'LOCAL KNOWLEDGE NETWORK'}</span></div>
@@ -300,7 +302,7 @@ export function App() {
       {status && status.diagnostics.length > 0 && <details className="diagnostics" ref={diagnosticsPanel}><summary>查看 {status.diagnostics.length} 条 Vault 诊断</summary>{status.diagnostics.map((d, i) => <p key={i}><code>{d.filePath}</code> · {d.message}</p>)}</details>}
       <footer className="app-footer"><span>RelAtlas / Personal Knowledge Space</span><span>{status?.demo ? '演示数据 · 人物、机构及合作关系均为虚构' : '本地知识 · 文件优先'}<span className="footer-separator">/</span>v0.1 Foundation</span></footer>
     </main>
-    {settingsOpen && <SettingsDialog theme={theme} onTheme={setTheme} onClose={() => setSettingsOpen(false)} />}
+    {settingsOpen && <SettingsDialog theme={theme} onTheme={setTheme} appearance={appearance} onAppearance={setAppearance} onClose={() => setSettingsOpen(false)} />}
     <ProjectCreateDialog key={status?.vaultKey ?? ''} vaultKey={status?.vaultKey} open={creatingProject} onClose={() => setCreatingProject(false)} onCreate={createProject} />
     {connecting && <div className="modal-backdrop" onClick={() => setConnecting(false)}><section className="connect-modal" role="dialog" aria-modal="true" aria-labelledby="connect-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><span className="eyebrow">HARNESS INDEPENDENT</span><button className="icon-button" aria-label="关闭接入说明" onClick={() => setConnecting(false)}><X size={18} /></button></div><h2 id="connect-title">把 Agent 连接到你的知识</h2><p>HTTP、MCP 与 CLI 访问同一个 Core。当前支持检索、读图、阅读与创建草稿。</p><h3>HTTP API</h3><pre>GET http://127.0.0.1:4310/api/v1/projects{'\n'}GET http://127.0.0.1:4310/api/v1/search?q=知识</pre><h3>MCP · stdio</h3><pre>{JSON.stringify({ mcpServers: { relatlas: { command: 'node', args: ['--import', 'tsx', 'packages/mcp/src/index.ts'], cwd: '你的工程绝对路径', env: { RELATLAS_API_URL: 'http://127.0.0.1:4310' } } } }, null, 2)}</pre><h3>CLI · 在工程根目录运行</h3><pre>npm run cli -- search 知识{'\n'}npm run cli -- global</pre><p className="modal-footnote">请先启动 Core，并将 MCP 配置中的 cwd 替换为实际工程目录。草稿写入 AI outputs/；原文覆盖、批量整理与原生模型运行器后续扩展。自定义端口后请同步调整连接地址。</p></section></div>}
   </div>;

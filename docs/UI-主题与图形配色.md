@@ -7,9 +7,10 @@
 - 用户要求复刻本机 `D:/Agents/novelcat/plotwaver_web` 的设置主题。来源为 `index.html`、`src/config/editor-config.js` 和 `src/styles/app.css`。
 - 静态色值集中在 `apps/web/src/theme-presets.ts`，不在运行时依赖 novelcat 的路径或服务。
 - 默认 **RelAtlas** 保留当前原始界面和图形配色。浅色：Forest、Avocado、Rose、Apricot、Beijing、Porto、Pistachio、Lavender。深色：Matrix、London、Dracula、Tokyo、Cyberpunk、Luna、Santal、Opus。
-- 设置为原生 dialog，左侧仅“主题”分类，右侧默认/浅色/深色单选预览卡；窄屏分类移至顶部。没有引入编辑器、字体或其他尚未实现的设置。
+- 设置为原生 dialog，提供“主题”和“图谱外观”分类；窄屏分类移至顶部。“主题”右侧为默认/浅色/深色单选预览卡。
 - 选择立即生效；“完成”、关闭和 Escape 只关闭弹窗。原生模态对话框限制焦点，关闭恢复到设置入口。
 - `relatlas.ui.theme.v1` 保存主题 ID，首次渲染前应用。非法 ID 回退 RelAtlas；浏览器存储不可用时当前页面仍能切换；跨标签页同步偏好。该 UI 偏好可跨 Vault 使用，不是图类型/知识内容的持久化。
+- `relatlas.ui.graph-appearance.v1` 单独保存节点半径、节点亮度（节点材质与光晕）、边宽和边亮度（不透明度）四个倍率。100% 保留原外观，一键恢复。它们应用到经典图和全局图，不适用于地球图，也不修改布局、镜头或 Vault。
 
 ## 页面颜色
 
