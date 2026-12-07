@@ -64,7 +64,7 @@ test('creation opens the selected view without faking server projects or writing
   await create('世界观察', '世界');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('世界观察 / 世界');
   await expect(page.locator('.globe-render')).toBeVisible();
-  await expect(page.getByText('暂无已定位实体', { exact: true })).toBeVisible();
+  await expect(page.getByText('暂无已定位实体', { exact: true })).toHaveCount(0);
   await page.waitForTimeout(4300); // A status poll must not discard the active local project.
   await expect(page.locator('.pending-project.chosen')).toContainText('世界观察');
   await expect(page.locator('.canvas-footer')).toContainText('0 落点');
@@ -139,7 +139,8 @@ test('recognized world projects use scoped requests and hide another project whi
     holdSecond = false;
     await second.click();
     await expect(page.locator('.canvas-footer')).toContainText('0 落点');
-    await expect(page.getByText('暂无已定位实体', { exact: true })).toBeVisible();
+    await expect(page.locator('.globe-render')).toBeVisible();
+    await expect(page.getByText('暂无已定位实体', { exact: true })).toHaveCount(0);
     expect(await canvas!.evaluate(node => node === document.querySelector('.globe-render canvas'))).toBe(true);
     await page.getByRole('textbox', { name: '搜索知识库' }).fill('世界项目1');
     await page.locator('.search-results').getByRole('button').first().click();
