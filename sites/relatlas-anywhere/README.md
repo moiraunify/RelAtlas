@@ -1,0 +1,5 @@
+# RelAtlas Anywhere
+Owner-private Sites implementation of the RelAtlas Markdown vault. The LLM Math seed and project/global/geographic projection logic come from moiraunify/RelAtlas at d36e6291527482de3ec9b69ca2d5663963be6cf1. The original vault is included with its IDs, relations and full Markdown. Site edits are independent of GitHub.
+
+Run npm run build and npm test with Node 24+. npm run dev serves an isolated local SQLite/file preview. Production uses a Sites Worker, private MCP, R2 for the frozen seed and immutable Markdown versions, and D1 for version selection, read projections and request receipts. Both browser and MCP requests use the Sites-authenticated account ID. Concurrent edits compare the expected parent; retries reuse a request UUID. A failed write can leave an unreferenced immutable object; it does not become visible as a note. Graph views are recalculated from the active versions. The cloud adapter implements single-note edits and explicit outgoing relation replacement. Maps use a simplified public-domain Natural Earth outline via johan/world.geo.json. Formula rendering uses KaTeX (vendor/KATEX-LICENSE).
+

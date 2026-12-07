@@ -1,0 +1,4 @@
+import http from 'node:http';import {localEnv} from './local.mjs';
+import './build.mjs';const {default:worker}=await import('../dist/server/index.js');const env=await localEnv('.local-preview');
+const args=process.argv;const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||5173;
+http.createServer(async(req,res)=>{try{let chunks=[];for await(const chunk of req)chunks.push(chunk);const h=new Headers(req.headers);h.set('oai-authenticated-user-id','local-preview');const body=Buffer.concat(chunks);const out=await worker.fetch(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:h,...(body.length?{body}:{})}),env);res.writeHead(out.status,Object.fromEntries(out.headers));res.end(Buffer.from(await out.arrayBuffer()));}catch{res.writeHead(500);res.end();}}).listen(port,'0.0.0.0');
