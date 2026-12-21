@@ -1,8 +1,8 @@
 # RelAtlas
 
-## Windows x64 桌面预览版 0.2.4
+## Windows x64 桌面预览版 0.2.5
 
-运行 **RelAtlas-Setup-0.2.4-x64.exe** 安装，或在完整的 win-unpacked 文件夹中双击 RelAtlas.exe。客户端自带运行时，无需手动启动服务。预览包尚未签名，不含自动更新。
+运行 **RelAtlas-Setup-0.2.5-x64.exe** 安装，或在完整的 win-unpacked 文件夹中双击 RelAtlas.exe。客户端自带运行时，无需手动启动服务。预览包尚未签名，不含自动更新。
 
 Windows 窗口按钮与搜索、布局按钮共用一行，颜色跟随当前主题。拖动顶部路径或空白区移动窗口，双击该区域最大化或还原。
 
@@ -16,7 +16,7 @@ Windows 窗口按钮与搜索、布局按钮共用一行，颜色跟随当前主
 - 配置与日志位于 %APPDATA%/RelAtlas 下的 desktop.json 和 desktop.log，索引沿用 %LOCALAPPDATA%/RelAtlas/vaults。Markdown 留在用户选定的目录。工作台按来源和库记忆视图，端口变化时可能不恢复。未提交表单和相机角度不会保存。
 - 本机 HTTP 接口没有独立身份验证，请仅在可信本机环境运行。详见 [接入说明](docs/接入说明.md)。
 
-开发者在 Windows x64 使用 Node 24+，安装依赖后运行 npm run desktop。npm run desktop:pack 输出到 dist/desktop-0.2.4。首次构建需要下载 Electron 和安装工具。构建后运行 npm run desktop:test，或运行 node apps/desktop/smoke.mjs dist/desktop-0.2.4/win-unpacked/RelAtlas.exe 验证打包产物。四栏回归命令为 node apps/desktop/columns.mjs dist/desktop-0.2.4/win-unpacked/RelAtlas.exe。测试使用独立临时目录，可设置环境变量 TEST_CONFLICT=1 模拟 4310 已占用。
+开发者在 Windows x64 使用 Node 24+，安装依赖后运行 npm run desktop。npm run desktop:pack 输出到 dist/desktop-0.2.5。首次构建需要下载 Electron 和安装工具。构建后运行 npm run desktop:test，或运行 node apps/desktop/smoke.mjs dist/desktop-0.2.5/win-unpacked/RelAtlas.exe 验证打包产物。四栏回归命令为 node apps/desktop/columns.mjs dist/desktop-0.2.5/win-unpacked/RelAtlas.exe。测试使用独立临时目录，可设置环境变量 TEST_CONFLICT=1 模拟 4310 已占用。
 
 ## Web 工作台与知识核心
 
@@ -28,9 +28,9 @@ Windows 窗口按钮与搜索、布局按钮共用一行，颜色跟随当前主
 
 左侧边栏可拖动右边缘调宽，双击边缘恢复默认宽度；聚焦分隔线后可用左右键微调、Home 恢复默认、End 调到当前上限。宽度偏好保存在当前浏览器，存储不可用时仍可临时调整；窗口变窄时限制最大宽度，600px 及以下继续显示紧凑图标栏。
 
-“设置 → 主题”提供原始 RelAtlas 配色和来自 novelcat 的 16 套浅/深色主题，选择立即应用并记住浏览器偏好；关闭或“完成”不会撤销选择。页面、图例、图谱节点/边及世界图随主题变化，切换保留场景和镜头。新增主题按 8 种对象类型派生同色系节点色，原始 RelAtlas 保留原有 8 色；未来的节点级配色另行扩展。规则与限制见 [主题与图形配色](docs/UI-主题与图形配色.md)。
+“设置 → 外观”提供系统、浅色、深色三种模式。浅色默认学院蓝白，深色默认 RelAtlas 原始冷蓝，各有 9 种配色可选。系统模式按操作系统外观切换两套独立记忆的主题。字体默认 Inter，中文使用系统后备字体，可改为系统默认、微软雅黑、宋体或楷体。页面、图例、图谱节点/边及世界图随主题变化，切换保留场景和镜头。新增主题按 8 种对象类型派生同色系节点色，原始 RelAtlas 保留原有 8 色；未来的节点级配色另行扩展。规则与限制见 [主题与图形配色](docs/UI-主题与图形配色.md)。
 
-“设置 → 图谱外观”独立调整节点大小、节点亮度、边宽和边亮度，适用于「图谱」和「全局」。默认都是 100%，可随时恢复。偏好只保存在当前浏览器，不改变布局或写入 Vault。
+“设置 → 外观 → 高级”可调整界面字号、内容字体和内容字号，阅读栏 A− / A+ 与此同步。还可独立调整节点大小、节点亮度、边宽和边亮度，适用于「图谱」和「全局」。默认都是 100%，可随时恢复。偏好只保存在当前浏览器，不改变布局或写入 Vault。
 
 ## 开始使用
 

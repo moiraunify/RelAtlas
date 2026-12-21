@@ -49,9 +49,38 @@ try {
   if (blocker.listening) assert.notEqual(new URL(origin).port,'4310');
   page.setDefaultTimeout(8000);
 
+  await page.emulateMedia({ colorScheme:'light' });
+  await page.getByRole('button',{name:'设置',exact:true}).click();
+  await page.getByRole('radio',{name:'系统'}).check();
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==='academy');
+  await page.screenshot({path:path.join(tmp,'academy.png'),scale:'css'});
+  await page.emulateMedia({ colorScheme:'dark' });
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==='relatlas');
+  await page.getByLabel('字体',{exact:true}).selectOption('yahei');
+  await page.getByLabel('内容字体',{exact:true}).selectOption('song');
+  await page.getByLabel('增大界面字号').click();
+  await page.getByLabel('增大内容字号').click();
+  await page.reload();
+  await page.locator('.note-list button').first().click();
+  await page.locator('.markdown').waitFor();
+  const font = await page.evaluate(()=>{
+    const ui = getComputedStyle(document.querySelector('.nav-item'));
+    const doc = getComputedStyle(document.querySelector('.markdown'));
+    return [ui.fontFamily,ui.fontSize,doc.fontFamily,doc.fontSize];
+  });
+  assert.match(font[0], /YaHei/);assert.equal(font[1],'15px');
+  assert.match(font[2], /SimSun/);assert.equal(font[3],'18px');
+  await page.getByRole('button',{name:'放大字号'}).click();
+  await page.getByRole('button',{name:'设置',exact:true}).click();
+  assert.equal(await page.getByLabel('内容字号',{exact:true}).inputValue(),'19');
+  await page.getByRole('button',{name:'恢复默认'}).click();
+  await page.getByLabel('字体',{exact:true}).selectOption('inter');
+  await page.keyboard.press('Escape');
   for (const theme of ['forest','matrix']) {
     await page.getByRole('button',{name:'设置',exact:true}).click();
-    await page.locator('input[value="'+theme+'"]').check({force:true});
+    await page.getByRole('radio',{name:theme==='forest'?'浅色':'深色'}).check();
+    await page.getByLabel('主题',{exact:true}).selectOption(theme);
+    await page.screenshot({path:path.join(tmp,theme+'-appearance.png'),scale:'css'});
     await page.keyboard.press('Escape');
     await page.waitForFunction(id=>document.documentElement.dataset.theme===id,theme);
     assert(await page.evaluate(()=>{

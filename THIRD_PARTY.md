@@ -66,3 +66,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+- [Inter](https://github.com/rsms/inter) 通过 @fontsource-variable/inter 本地打包，SIL Open Font License 1.1，桌面安装目录 resources/Inter-LICENSE.txt 附带许可。

@@ -38,9 +38,14 @@ async function colors(page: Page, selector: string) {
   return page.locator(selector).evaluate(canvas => [...(window as any).__themeFrames.get(canvas).colors].sort());
 }
 const open = (page: Page) => page.getByRole('button', { name: '设置', exact: true }).click();
-const choose = (page: Page, name: string) => page.getByRole('dialog', { name: '设置' }).getByRole('radio', { name, exact: true }).check();
+async function choose(page:Page,name:string){
+  const t=themes.find(item=>item.name===name)!;
+  const dialog=page.getByRole('dialog',{name:'设置'});
+  await dialog.getByRole('radio',{name:t.appearance==='light'?'浅色':'深色'}).check();
+  await dialog.getByRole('combobox',{name:'主题',exact:true}).selectOption(t.id);
+}
 
-test('all 17 themes apply immediately, restore the original palette, and persist across reloads', async ({ page }) => {
+test('all 18 themes apply immediately, restore the original palette, and persist across reloads', async ({ page }) => {
   test.setTimeout(90_000); // Exercise every real theme under the software WebGL backend.
   await page.goto('/');
   await expect(page.locator('.graph-render')).toBeVisible({ timeout: 15_000 });
@@ -48,8 +53,9 @@ test('all 17 themes apply immediately, restore the original palette, and persist
   await expect(page.locator('.sidebar')).toHaveCSS('background-color', 'rgb(13, 17, 25)');
   await open(page);
   const dialog = page.getByRole('dialog', { name: '设置' });
-  await expect(dialog.getByRole('radio')).toHaveCount(17);
-  await expect(dialog.getByRole('radio', { name: 'RelAtlas', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('radio')).toHaveCount(3);
+  expect(themes).toHaveLength(18);
+  await expect(dialog.getByLabel('主题',{exact:true})).toHaveValue('relatlas');
   for (const theme of themes.slice(1)) {
     await choose(page, theme.name);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme.id);
@@ -66,12 +72,12 @@ test('all 17 themes apply immediately, restore the original palette, and persist
   expect(await canvas!.evaluate(node => node === document.querySelector('.graph-render canvas'))).toBe(true);
   await page.screenshot({ path: '.data/previews/themes-settings.png' });
   await choose(page, 'Forest');
-  await dialog.getByRole('button', { name: '完成', exact: true }).click();
+  await dialog.getByRole('button', { name: '返回应用', exact: true }).click();
   await expect(page.getByRole('button', { name: '设置', exact: true })).toBeFocused();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'forest');
   await open(page);
-  await expect(dialog.getByRole('radio', { name: 'Forest', exact: true })).toBeChecked();
+  await expect(dialog.getByLabel('主题',{exact:true})).toHaveValue('forest');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -138,7 +144,7 @@ test('graph appearance controls are independent, persistent, and keep the graph 
   await expect(page.locator('.graph-render')).toBeVisible({ timeout: 15_000 });
   const canvas = await page.locator('.graph-render canvas').elementHandle();
   const dialog = page.getByRole('dialog', { name: '设置' });
-  const appearance = () => dialog.getByRole('button', { name: '图谱外观', exact: true }).click();
+  const appearance = () => expect(dialog.getByRole('button', { name: '高级', exact: true })).toHaveAttribute('aria-expanded','true');
   const sliders = ['节点大小', '节点亮度', '边宽', '边亮度'].map(name => dialog.getByRole('slider', { name, exact: true }));
   await open(page);
   await appearance();
@@ -157,4 +163,28 @@ test('graph appearance controls are independent, persistent, and keep the graph 
   for (const [i, slider] of sliders.entries()) await expect(slider).toHaveValue(adjusted[i]);
   await dialog.getByRole('button', { name: '恢复默认' }).click();
   for (const slider of sliders) await expect(slider).toHaveValue('100');
+});
+
+test('legacy theme migrates and system remembers one preset per mode', async ({page}) => {
+  await page.addInitScript(()=>localStorage.setItem('relatlas.ui.theme.v1','matrix'));
+  await page.emulateMedia({colorScheme:'light'});
+  await page.goto('/');
+  const root=page.locator('html');
+  await expect(root).toHaveAttribute('data-theme','matrix');
+  await open(page);
+  const dialog=page.getByRole('dialog',{name:'设置'});
+  await dialog.getByRole('radio',{name:'系统'}).check();
+  await expect(root).toHaveAttribute('data-theme','academy');
+  await dialog.getByLabel('主题',{exact:true}).selectOption('forest');
+  await page.emulateMedia({colorScheme:'dark'});
+  await expect(root).toHaveAttribute('data-theme','matrix');
+  await page.reload();
+  await open(page);
+  await expect(dialog.getByRole('radio',{name:'系统'})).toBeChecked();
+  await page.emulateMedia({colorScheme:'light'});
+  await expect(root).toHaveAttribute('data-theme','forest');
+  await dialog.getByRole('button',{name:'高级',exact:true}).click();
+  await expect(dialog.getByRole('slider')).toHaveCount(0);
+  await dialog.getByRole('button',{name:'高级',exact:true}).click();
+  await expect(dialog.getByRole('slider')).toHaveCount(4);
 });

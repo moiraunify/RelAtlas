@@ -12,7 +12,7 @@ export function createServer(store: KnowledgeStore, webRoot?: string, options: {
   onIndexPending?: () => void;
 } = {}) {
   const app = Fastify({ logger: false, bodyLimit: 150_000 });
-  const status = () => ({ name: 'RelAtlas', version: options.desktop ? '0.2.4' : '0.1.0', ...store.status(), ...(options.vaultKey && { vaultKey: options.vaultKey }) });
+  const status = () => ({ name: 'RelAtlas', version: options.desktop ? '0.2.5' : '0.1.0', ...store.status(), ...(options.vaultKey && { vaultKey: options.vaultKey }) });
   const querySchema = z.object({ projectId: z.string().optional() });
   app.addHook('onRequest', async (request, reply) => {
     const origin = request.headers.origin;

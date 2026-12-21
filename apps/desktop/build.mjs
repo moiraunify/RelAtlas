@@ -31,6 +31,7 @@ if (process.argv.includes('--package')) {
     directories: { output: path.join(root,'dist','desktop-'+version) },
     files: ['main.cjs','preload.cjs','titlebar.cjs','icon.ico','welcome.html','package.json','!node_modules/**'],
     extraResources: [
+      { from: path.join(root,'node_modules/@fontsource-variable/inter/LICENSE'), to: 'Inter-LICENSE.txt' },
       { from: path.join(root,'LICENSE'), to: 'LICENSE.txt' },
       { from: path.join(root,'THIRD_PARTY.md'), to: 'THIRD_PARTY.md' },
       { from: path.join(dist,'core.mjs'), to: 'core.mjs' }, { from: path.join(root,'apps/web/dist'), to:'web' }],

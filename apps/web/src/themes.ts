@@ -42,6 +42,13 @@ const original: Preset = {
   accent: '#b4c8f5', accentHover: '#ccdafa', accentSoft: '#202b40', onAccent: '#13213a', text: '#d7dfed', muted: '#91a1b9', faint: '#788498',
   border: '#35445b', borderSoft: '#263041', activeText: '#d5e1ff', danger: '#d0a0b1', dangerSoft: '#2b1c25', overlay: '#03070dc9',
 };
+const academy: Preset = {
+  id: 'academy', name: '学院蓝白', description: '学院蓝白', appearance: 'light',
+  background: '#FFFFFF', sidebar: '#F3F6FB', surface: '#F6F8FC', raised: '#FFFFFF',
+  accent: '#2458A6', accentHover: '#174686', accentSoft: '#E1ECFC', onAccent: '#FFFFFF',
+  text: '#182E4E', muted: '#536887', faint: '#697E9B', border: '#C8D5E6', borderSoft: '#DFE7F1',
+  activeText: '#173F78', danger: '#A72E46', dangerSoft: '#FCE7EB', overlay: 'rgba(18,40,74,.25)',
+};
 function derivePalette(theme: Preset): ScenePalette {
   const light = theme.appearance === 'light', background = theme.background;
   const base = readable(theme.accent, background, 4);
@@ -55,11 +62,9 @@ function derivePalette(theme: Preset): ScenePalette {
     land: base, coast: mix(base, pole, .12), marker: mix(base, pole, .25), path: base, geoLabel: readable(theme.text, background),
   };
 }
-export const themes: Theme[] = [original, ...themePresets].map(theme => ({ ...theme, palette: theme.id === 'relatlas' ? originalPalette : derivePalette(theme) }));
+export const themes: Theme[] = [original, academy, ...themePresets].map(theme => ({ ...theme, palette: theme.id === 'relatlas' ? originalPalette : derivePalette(theme) }));
 export function getTheme(id: string | null) { return themes.find(theme => theme.id === id) ?? themes[0]; }
-export function readTheme() {
-  try { return getTheme(localStorage.getItem(themeStorageKey)); } catch { return themes[0]; }
-}
+
 
 // Default node colors are a theme concern. Future per-node overrides belong above
 // this resolver and must not change kind, knowledge identity or Vault metadata.

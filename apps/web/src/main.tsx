@@ -1,9 +1,10 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
-import './settings.css';
 import './desktop.css';
-import { applyTheme, readTheme } from './themes';
+import './settings.css';
+import '@fontsource-variable/inter';
+import { initializeAppearance } from './useTheme';
 
-applyTheme(readTheme());
+initializeAppearance();
 createRoot(document.getElementById('root')!).render(<App />);
