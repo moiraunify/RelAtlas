@@ -27,29 +27,29 @@ function glowTexture() {
   return new CanvasTexture(canvas);
 }
 
-export function GraphView({ data, selectedId, onSelect, width, height, global, fitKey, rotating, active, palette, appearance }: {
-  data: GraphData; selectedId: string | null; onSelect: (id: string) => void; width: number; height: number; global: boolean; fitKey: number; rotating: boolean; active: boolean; palette: ScenePalette; appearance: GraphAppearance;
+export function GraphView({ desktop, data, selectedId, onSelect, width, height, global, fitKey, rotating, active, palette, appearance }: {
+  desktop?: boolean; data: GraphData; selectedId: string | null; onSelect: (id: string) => void; width: number; height: number; global: boolean; fitKey: number; rotating: boolean; active: boolean; palette: ScenePalette; appearance: GraphAppearance;
 }) {
   const ref = useRef<ForceGraphMethods<RenderNode, RenderLink>>(undefined);
   const texture = useMemo(glowTexture, []);
-  const visibleLabelIds = useRef(new Set<string>());
-  visibleLabelIds.current = new Set(data.nodes.filter(n => global || n.id === selectedId || n.kind === 'project').map(n => n.id));
   const extraRenderers = useMemo(() => {
     const renderer = new CSS2DRenderer();
     renderer.domElement.style.pointerEvents = 'none';
     const render = renderer.render.bind(renderer);
     renderer.render = (scene, camera) => {
+      const attached = new Set<HTMLElement>();
       scene.traverse(object => {
         if (object instanceof CSS2DObject && object.element.dataset.mathNodeId) {
+          attached.add(object.element);
           const pixels = projectedLabelFontSize(object, camera, renderer.getSize().height, object.userData.worldFontSize);
-          object.element.style.fontSize = `${pixels}px`;
+          object.element.style.fontSize = `${desktop ? Math.max(13, Math.min(22, pixels)) : pixels}px`;
         }
       });
       render(scene, camera);
       // Removed ancestors do not dispatch CSS2DObject's direct removal event.
       // Reconcile the overlay after Three replaces node groups on selection.
       renderer.domElement.querySelectorAll<HTMLElement>('[data-math-node-id]').forEach(element => {
-        if (!visibleLabelIds.current.has(element.dataset.mathNodeId!)) element.remove();
+        if (!attached.has(element)) element.remove();
       });
     };
     return [renderer];
@@ -117,7 +117,7 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     if (settledGraph !== graph || presented || !ref.current) return;
     const instance = ref.current, scene = instance.scene(), previous = scene.onAfterRender;
     let frame = 0;
-    if (graph.nodes.length) instance.zoomToFit(0, global ? 100 : 65);
+    if (graph.nodes.length) instance.zoomToFit(0, desktop ? 24 : global ? 100 : 65);
     scene.onAfterRender = (...args) => {
       previous.apply(scene, args);
       scene.onAfterRender = previous;
@@ -134,7 +134,7 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     return () => document.removeEventListener('visibilitychange', update);
   }, [active, presented, graph]);
   // fitKey changes only on an explicit fit request, not on navigation or selection.
-  useEffect(() => { if (presented) ref.current?.zoomToFit(0, 75); }, [fitKey]);
+  useEffect(() => { if (presented) ref.current?.zoomToFit(0, desktop ? 24 : 75); }, [fitKey]);
 
   const nodeThreeObject = useCallback((node: RenderNode) => {
     const cached = objects.get(node.id); if (cached) return cached;
@@ -149,12 +149,13 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
     const halo = new Sprite(new SpriteMaterial({ map: texture, color, transparent: true, opacity: active ? 0.6 : 0.23, blending: AdditiveBlending, depthWrite: false }));
     halo.scale.setScalar(size * 9); group.add(halo);
     halo.raycast = () => {}; // Decorative transparent halos must never steal hits.
-    if (global || active || node.kind === 'project') {
-      if (hasTitleMath(node.title)) {
+    if ((desktop && data.nodes.length <= 8) || global || active || node.kind === 'project') {
+      if (desktop || hasTitleMath(node.title)) {
         const element = document.createElement('div');
         element.className = 'graph-math-label math-title';
         element.innerHTML = titleHtml(node.title);
         element.dataset.mathNodeId = node.id;
+        if(desktop && active) element.classList.add('selected-label');
         element.style.color = active ? currentPalette.highlight : currentPalette.label;
         const label = new CSS2DObject(element);
         label.userData.worldFontSize = labelWorldFontSize(global);
@@ -184,7 +185,7 @@ export function GraphView({ data, selectedId, onSelect, width, height, global, f
       halo.material.opacity = Math.min(1, (active ? 0.6 : 0.23) * brightness / 100);
     }
     group.userData.applyNodeStyle = (style: typeof nodeStyleRef.current) => {
-      const scale = style.nodeSize / 100;
+      const scale = style.nodeSize / 100 * (desktop ? 1.45 : 1);
       sphere.scale.setScalar(scale);
       halo.scale.setScalar(size * scale * 9);
       for (const child of group.children) {

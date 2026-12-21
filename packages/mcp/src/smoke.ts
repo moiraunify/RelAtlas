@@ -4,10 +4,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const client = new Client({ name: 'relatlas-smoke', version: '0.1.0' });
-const transport = new StdioClientTransport({ command: process.execPath, args: [
-  fileURLToPath(new URL('../../../node_modules/tsx/dist/cli.mjs', import.meta.url)),
-  fileURLToPath(new URL('./index.ts', import.meta.url)),
-] });
+const transport = new StdioClientTransport({
+  command: process.execPath,
+  env: process.env.RELATLAS_API_URL ? { RELATLAS_API_URL: process.env.RELATLAS_API_URL } : undefined,
+  args: [
+    fileURLToPath(new URL('../../../node_modules/tsx/dist/cli.mjs', import.meta.url)),
+    fileURLToPath(new URL('./index.ts', import.meta.url)),
+  ],
+});
 try {
   await client.connect(transport);
   const tools = await client.listTools();

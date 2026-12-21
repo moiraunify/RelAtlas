@@ -1,5 +1,25 @@
 # RelAtlas
 
+## Windows x64 桌面预览版 0.2.4
+
+运行 **RelAtlas-Setup-0.2.4-x64.exe** 安装，或在完整的 win-unpacked 文件夹中双击 RelAtlas.exe。客户端自带运行时，无需手动启动服务。预览包尚未签名，不含自动更新。
+
+Windows 窗口按钮与搜索、布局按钮共用一行，颜色跟随当前主题。拖动顶部路径或空白区移动窗口，双击该区域最大化或还原。
+
+工作台从左至右为项目目录、图谱、文档和知识助手。宽屏默认约 13%、25%、40%、22%。拖动分隔线调整比例，双击恢复，键盘方向键微调。窗口不足 1150 CSS 像素时默认收起助手，可通过顶栏重新打开。F 专注阅读，G 展开图谱，Esc 恢复。项目图中先选节点，再点击「全部」切换至一层、两层关联。知识助手仅在本地检索关键词，结果点击可打开，尚未连接语言模型，对话不落盘。
+
+首次选择 Markdown 知识库文件夹，也可新建空文件夹，再通过项目旁的加号创建项目。已有源码版用户可直接选择原 vault 目录，先退出使用同一目录的开发服务。下次自动打开上次选择的目录。
+
+- 点 × 或 Ctrl+W 释放工作台窗口。Core 继续监听文件，HTTP 与已配置的 MCP 仍可用。
+- 双击托盘图标恢复工作台。按 Alt 查看菜单，Ctrl+Shift+O 打开当前文件夹。切换知识库需确认重启，请先保存工作。
+- 右键托盘选择「退出 RelAtlas」或在工作台按 Ctrl+Q 可停止服务。退出前请等待写入完成。
+- 配置与日志位于 %APPDATA%/RelAtlas 下的 desktop.json 和 desktop.log，索引沿用 %LOCALAPPDATA%/RelAtlas/vaults。Markdown 留在用户选定的目录。工作台按来源和库记忆视图，端口变化时可能不恢复。未提交表单和相机角度不会保存。
+- 本机 HTTP 接口没有独立身份验证，请仅在可信本机环境运行。详见 [接入说明](docs/接入说明.md)。
+
+开发者在 Windows x64 使用 Node 24+，安装依赖后运行 npm run desktop。npm run desktop:pack 输出到 dist/desktop-0.2.4。首次构建需要下载 Electron 和安装工具。构建后运行 npm run desktop:test，或运行 node apps/desktop/smoke.mjs dist/desktop-0.2.4/win-unpacked/RelAtlas.exe 验证打包产物。四栏回归命令为 node apps/desktop/columns.mjs dist/desktop-0.2.4/win-unpacked/RelAtlas.exe。测试使用独立临时目录，可设置环境变量 TEST_CONFLICT=1 模拟 4310 已占用。
+
+## Web 工作台与知识核心
+
 以 Obsidian Vault 为基础、与模型和 harness 解耦的个人知识系统。
 
 当前是可运行的基础工程：**每个项目的经典图、唯一的项目级全局图，以及独立的单色全息地理图**读取同一份本地 Markdown 数据。HTTP、MCP 和 CLI 复用同一服务。

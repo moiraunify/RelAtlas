@@ -7,20 +7,22 @@ import { RelAtlasError, type KnowledgeStore } from '@relatlas/core';
 import { draftInputSchema, projectStatusSchema, projectCreateSchema, projectMutationSchema } from '@relatlas/contracts';
 
 export function createServer(store: KnowledgeStore, webRoot?: string, options: {
+  desktop?: boolean;
   vaultKey?: string;
   onIndexPending?: () => void;
 } = {}) {
   const app = Fastify({ logger: false, bodyLimit: 150_000 });
-  const status = () => ({ name: 'RelAtlas', version: '0.1.0', ...store.status(), ...(options.vaultKey && { vaultKey: options.vaultKey }) });
+  const status = () => ({ name: 'RelAtlas', version: options.desktop ? '0.2.4' : '0.1.0', ...store.status(), ...(options.vaultKey && { vaultKey: options.vaultKey }) });
   const querySchema = z.object({ projectId: z.string().optional() });
   app.addHook('onRequest', async (request, reply) => {
     const origin = request.headers.origin;
     const host = request.headers.host ?? '';
     // The service is local-only. Do not allow web pages on arbitrary origins to read or write the vault.
     if (host && !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return reply.code(403).send({ error: { code: 'INVALID_HOST', message: '仅允许本机访问' } });
-    if (origin && origin !== `http://${host}` && !/^http:\/\/(127\.0\.0\.1|localhost):5173$/.test(origin)) {
+    if (origin && origin !== `http://${host}` && (options.desktop || !/^http:\/\/(127\.0\.0\.1|localhost):5173$/.test(origin))) {
       return reply.code(403).send({ error: { code: 'INVALID_ORIGIN', message: '来源未获允许' } });
     }
+    if (options.desktop) reply.header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     reply.header('X-Content-Type-Options', 'nosniff');
   });
   app.setErrorHandler((error, _request, reply) => {

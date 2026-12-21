@@ -1,0 +1,9 @@
+{
+  "name": "@relatlas/desktop",
+  "productName": "RelAtlas",
+  "version": "0.2.4",
+  "private": true,
+  "main": "dist/main.cjs",
+  "description": "RelAtlas Desktop Preview",
+  "author": "RelAtlas"
+}
