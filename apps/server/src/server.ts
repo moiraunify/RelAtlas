@@ -3,16 +3,20 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
+import type { StoragePaths } from '@relatlas/storage';
+import { registerThreads } from './threads';
 import { RelAtlasError, type KnowledgeStore } from '@relatlas/core';
 import { draftInputSchema, projectStatusSchema, projectCreateSchema, projectMutationSchema } from '@relatlas/contracts';
 
 export function createServer(store: KnowledgeStore, webRoot?: string, options: {
   desktop?: boolean;
   vaultKey?: string;
+  paths?: StoragePaths;
   onIndexPending?: () => void;
 } = {}) {
   const app = Fastify({ logger: false, bodyLimit: 150_000 });
-  const status = () => ({ name: 'RelAtlas', version: options.desktop ? '0.2.5' : '0.1.0', ...store.status(), ...(options.vaultKey && { vaultKey: options.vaultKey }) });
+  const vaultKey = options.paths?.vaultKey ?? options.vaultKey;
+  const status = () => ({ name: 'RelAtlas', version: options.desktop ? '0.2.5' : '0.1.0', ...store.status(), ...(vaultKey && { vaultKey }) });
   const querySchema = z.object({ projectId: z.string().optional() });
   app.addHook('onRequest', async (request, reply) => {
     const origin = request.headers.origin;
@@ -36,9 +40,13 @@ export function createServer(store: KnowledgeStore, webRoot?: string, options: {
     app.log.error(error);
     return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: '内部错误，请检查服务日志' } });
   });
+  if (options.paths) {
+    const paths = options.paths;
+    app.register(async child => registerThreads(child, store, paths), { prefix: '/api/v1' });
+  }
   app.addHook('preHandler', async request => {
     const route = request.routeOptions.url;
-    if (route?.startsWith('/api/v1/') && route !== '/api/v1/status' && route !== '/api/v1/index/rebuild') store.requireSnapshot();
+    if (route?.startsWith('/api/v1/') && !route.startsWith('/api/v1/threads') && route !== '/api/v1/status' && route !== '/api/v1/index/rebuild') store.requireSnapshot();
   });
   app.get('/api/v1/status', async () => status());
   app.post('/api/v1/index/rebuild', async () => {
@@ -55,7 +63,7 @@ export function createServer(store: KnowledgeStore, webRoot?: string, options: {
   });
   app.post('/api/v1/projects', async (request, reply) => {
     const expectedVault = request.headers['x-relatlas-vault-key'];
-    if (options.vaultKey && expectedVault !== undefined && expectedVault !== options.vaultKey) {
+    if (vaultKey && expectedVault !== undefined && expectedVault !== vaultKey) {
       throw new RelAtlasError('VAULT_CHANGED', '当前 Vault 已切换，未执行原创建请求。', 409);
     }
     const result = await store.createProject(projectCreateSchema.parse(request.body));

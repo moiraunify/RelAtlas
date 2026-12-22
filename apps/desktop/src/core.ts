@@ -18,7 +18,7 @@ async function start() {
   const store = new KnowledgeStore(vault, index);
   const refresh = await watchVault(store);
   const server = createServer(store, webRoot, {
-    desktop: true, vaultKey: index.paths.vaultKey, onIndexPending: () => refresh.schedule(),
+    desktop: true, paths: index.paths, onIndexPending: () => refresh.schedule(),
   });
   close = async () => {
     await server.close();

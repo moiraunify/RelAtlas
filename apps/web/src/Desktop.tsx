@@ -1,9 +1,6 @@
 import { tr } from './language';
-import { useState, useEffect, useRef, type CSSProperties } from 'react';
-import { ArrowUp, FileText, Focus, MessageSquare, Network, PanelLeft, Plus, Search } from 'lucide-react';
-import type { SearchHit, KnowledgeNode } from '@relatlas/contracts';
-import { get } from './api';
-import { MathTitle } from './MathTitle';
+import { useState, useEffect, type CSSProperties } from 'react';
+import { Focus, MessageSquare, Network, PanelLeft } from 'lucide-react';
 
 const defaults = [0.13, 0.39, 0.22];
 const key = 'relatlas.desktop.columns.v1';
@@ -71,42 +68,4 @@ export function useDesktop(enabled:boolean, busy:boolean) {
     return <button key={label} title={label} aria-label={label} aria-pressed={on} onClick={click}><Icon size={16}/></button>;
   })}</div>;
   return {mode,left,right,buttons,separator,style:{'--dir':l+'px','--map':mode==='graph'?'1fr':full?'0px':g+'px','--assistant':r+'px'} as CSSProperties};
-}
-
-type Turn={question:string;results?:SearchHit[];error?:string};
-export function Assistant({node,open}:{node?:KnowledgeNode;open:(n:KnowledgeNode)=>void}){
-  const [turns,setTurns]=useState<Turn[]>([]);
-  const [text,setText]=useState('');
-  const thread=useRef<HTMLDivElement>(null);
-  const pending=useRef<AbortController|null>(null);
-  useEffect(()=>{const el=thread.current;if(el)el.scrollTop=el.scrollHeight;},[turns]);
-  useEffect(()=>()=>pending.current?.abort(),[]);
-  async function search(question:string){
-    question=question.trim();
-    if(!question||pending.current)return;
-    const request=pending.current=new AbortController();
-    setTurns(list=>[...list,{question}]);setText('');
-    const turn:Turn={question};
-    try{turn.results=(await get<{hits:SearchHit[]}>('/search?limit=5&q='+encodeURIComponent(question),request.signal)).hits;}
-    catch{turn.error=tr('检索失败，请检查本地服务。');}
-    if(request.signal.aborted)return;
-    pending.current=null;
-    setTurns(list=>[...list.slice(0,-1),turn]);
-  }
-  return <aside className="assistant-pane">
-    <div className="panel-top"><div><MessageSquare size={15}/><strong>{tr('知识助手')}</strong></div><button className="icon-button" title={tr('新对话')} aria-label={tr('新对话')} onClick={()=>{pending.current?.abort();pending.current=null;setText('');setTurns([]);}}><Plus size={16}/></button></div>
-    <div className="thread" ref={thread} aria-live="polite">
-      {!turns.length&&<><h3>{tr('在知识库中查找')}</h3><p>{tr('输入关键词，或从当前文档的标题开始。点击结果即可在左侧阅读原文。')}</p>
-      {node&&<button className="ask-title" onClick={()=>void search(node.title)}><Search size={14}/>{tr('检索标题').replace('{title}', () => node.title)}</button>}</>}
-      {turns.map((turn,i)=><div key={i}><div className="question">{turn.question}</div>
-        <p>{turn.error??(turn.results?turn.results.length?tr('本地检索 · ')+turn.results.length+tr(' 条结果'):tr('没有匹配的笔记，试试更短的关键词。'):tr('正在检索…'))}</p>
-        {turn.results?.map(({node:n})=><button className="hit" key={n.id} onClick={()=>open(n)}><strong><MathTitle text={n.title}/></strong><small>{n.summary||n.filePath}</small></button>)}</div>)}
-    </div>
-    <form onSubmit={e=>{e.preventDefault();void search(text);}}>
-      <div><FileText size={14}/><span>{node?.title||tr('全部知识库')}</span></div>
-      <textarea aria-label={tr('助手检索')} placeholder={tr('输入知识库关键词…')} value={text} onChange={e=>setText(e.target.value)}
-        onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void search(text);}}}/>
-      <div><span>{tr('本地检索 · 未接入模型')}</span><button aria-label={tr('发送检索')} disabled={!text.trim()||!!pending.current}><ArrowUp size={16}/></button></div>
-    </form>
-  </aside>;
 }

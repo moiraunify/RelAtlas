@@ -301,3 +301,6 @@ export class SqliteKnowledgeIndex implements IndexPersistence {
 
   close() { if (this.db.isOpen) this.db.close(); }
 }
+
+export { SqliteThreads } from './threads';
+export type { StoragePaths } from './paths';

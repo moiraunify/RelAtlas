@@ -11,7 +11,7 @@ const refresh = await watchVault(store);
 const recovery = index.status().recovery;
 if (recovery) console.warn('损坏索引已隔离：', recovery);
 const server = createServer(store, path.join(repositoryRoot, 'apps/web/dist'), {
-  vaultKey: index.paths.vaultKey,
+  paths: index.paths,
   onIndexPending: () => refresh.schedule(),
 });
 try { await server.listen({ port, host: '127.0.0.1' }); }

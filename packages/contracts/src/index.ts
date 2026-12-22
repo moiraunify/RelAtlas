@@ -127,3 +127,16 @@ export const kindLabels: Record<NodeKind, string> = {
   project: '项目', note: '笔记', source: '来源', concept: '概念',
   person: '人物', organization: '组织', place: '地点', event: '事件',
 };
+
+// Local assistant history. Result cards are snapshots, independent of the live knowledge index.
+const chatId = z.uuid().transform(id => id.toLowerCase());
+export const threadIdSchema = z.object({ id: chatId }).strict();
+export const threadMutationSchema = z.object({ expectedVersion: z.number().int().positive() }).strict();
+export const chatTurnSchema = threadIdSchema.extend({ question: z.string().trim().min(1).max(300) });
+export type ChatResult = Pick<KnowledgeNode, 'id' | 'title' | 'kind' | 'graphType' | 'projectIds' | 'revision' | 'filePath' | 'summary'>;
+export type ChatTurn = z.infer<typeof chatTurnSchema> & { createdAt: string; results: ChatResult[] };
+export type ThreadSummary = {
+  id: string; title: string; status: 'active' | 'archived'; version: number; createdAt: string; updatedAt: string;
+};
+export type ChatThread = ThreadSummary & { turns: ChatTurn[] };
+export type ThreadAction = 'archive' | 'restore' | 'delete';

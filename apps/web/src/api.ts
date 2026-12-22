@@ -40,3 +40,11 @@ export function createProject(input: ProjectCreateInput, vaultKey?: string) {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(vaultKey && { 'X-RelAtlas-Vault-Key': vaultKey }) }, body: JSON.stringify(input),
   });
 }
+
+export function threadRequest<T>(vaultKey: string, path: string, method = 'GET', body?: object) {
+  return request<T>('/threads' + path, {
+    method, signal: AbortSignal.timeout(15_000),
+    headers: { 'X-RelAtlas-Vault-Key': vaultKey, ...(body && { 'Content-Type': 'application/json' }) },
+    body: JSON.stringify(body),
+  });
+}

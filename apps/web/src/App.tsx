@@ -1,5 +1,6 @@
 import { tr, useLanguage, nodeLabel } from './language';
-import { Assistant, useDesktop } from './Desktop';
+import { useDesktop } from './Desktop';
+import { Assistant } from './Assistant';
 import { useMemo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDownLeft, ArrowUpRight, BookOpen, Box, ChevronRight, CircleDot, Code2, Compass, FileText, FolderClosed, Globe2, Maximize2, Network, Pause, Play, Plus, Search, Settings, Sparkles, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -353,7 +354,7 @@ export function App() {
           const title = nodeById.get(other)?.title ?? projects.find(p => p.id === other)?.title ?? other;
           return <button key={edge.id} onClick={() => select(other)}><span className="relation-title">{edge.source === detail.node.id ? <ArrowUpRight size={13} /> : <ArrowDownLeft size={13} />}<MathTitle text={title} /><span className={`relation-state ${edge.status === 'suggested' ? 'suggested' : ''}`}>{edge.status === 'suggested' ? tr('待确认') : edge.status === 'derived' ? tr('聚合') : tr('已有')}</span></span><small>{edge.reason}</small></button>;
         })}</div></div> : <div className="detail-empty"><span className="empty-orbit"><CircleDot size={28} /></span><h3>{tr('每个连接，都有来处。')}</h3><p>{tr('选择一个节点，阅读它的内容、')}<br />{tr('来源，以及连接背后的理由。')}</p><div className="empty-tip"><span>01</span>{tr('在图中选择节点')}<br /><span>02</span>{tr('阅读来源与关系')}<br /><span>03</span>{tr('继续探索相关知识')}</div></div>}</aside>
-        {workspaceKey && <>{desktop.separator(2)}<Assistant node={detail?.node} open={n=>openProject(n.kind==='project'?n.id:n.projectIds[0]||projectId,n.id,n.graphType)}/></>}
+        {workspaceKey && <>{desktop.separator(2)}<Assistant vaultKey={desktopKey!} node={detail?.node} open={n=>openProject(n.kind==='project'?n.id:n.projectIds[0]||projectId,n.id,n.graphType)}/></>}
       </div>
       <section className="summary-strip"><div><span className="metric-icon"><FileText size={17} /></span><span><small>{tr('知识对象')}</small><strong>{status?.nodeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><Network size={17} /></span><span><small>{tr('知识连接')}</small><strong>{status?.edgeCount ?? '—'}</strong></span></div><div><span className="metric-icon"><FolderClosed size={17} /></span><span><small>{tr('项目空间')}</small><strong>{status?.projectCount ?? '—'}</strong></span></div><div className="index-status"><span className="metric-icon"><Sparkles size={17} /></span><span><small>{tr('索引状态')}</small><strong>{syncLabel || (status ? status.diagnostics.length ? `${status.diagnostics.length} ${tr('条诊断')}` : tr('已同步') : tr('等待服务'))}</strong></span></div></section>
       {status && status.diagnostics.length > 0 && <details className="diagnostics" ref={diagnosticsPanel}><summary>{tr('查看 ')}{status.diagnostics.length}{tr(' 条 Vault 诊断')}</summary>{status.diagnostics.map((d, i) => <p key={i}><code>{d.filePath}</code> · {d.message}</p>)}</details>}
