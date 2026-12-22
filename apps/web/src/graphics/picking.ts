@@ -1,4 +1,4 @@
-import { Box3, Camera, Mesh, OrthographicCamera, PerspectiveCamera, Raycaster, Sphere, Vector2, Vector3, type Object3D } from 'three';
+import { Camera, Mesh, OrthographicCamera, PerspectiveCamera, Raycaster, Sphere, Vector2, Vector3 } from 'three';
 
 export function pointerRay(camera: Camera, surface: HTMLElement, x: number, y: number) {
   const bounds = surface.getBoundingClientRect(), ray = new Raycaster();
@@ -23,9 +23,4 @@ export function expandNodeHitArea(mesh: Mesh, radius: number, height: number) {
     const distance = ray.ray.origin.distanceTo(point);
     if (distance >= ray.near && distance <= ray.far) hits.push({ distance, point, object: mesh });
   };
-}
-
-export function hitTextBox(ray: Raycaster, object: Object3D) {
-  const bounds = new Box3().setFromObject(object).expandByScalar(.12);
-  return ray.ray.intersectBox(bounds, new Vector3());
 }

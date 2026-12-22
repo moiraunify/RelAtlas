@@ -1,7 +1,7 @@
 import { Vector3, type Camera, type Object3D, type PerspectiveCamera } from 'three';
 
-// The existing canvas labels use 34px text on a 96px-high sprite texture.
-export const labelSpriteHeight = (global: boolean) => global ? 6.45 : 5.1;
+// Preserve the original projection of 34px text on a 96px-high sprite texture.
+const labelSpriteHeight = (global: boolean) => global ? 6.45 : 5.1;
 export const labelWorldFontSize = (global: boolean) => 34 / 96 * labelSpriteHeight(global);
 
 export function projectedLabelFontSize(object: Object3D, camera: Camera, viewportHeight: number, worldFontSize: number) {

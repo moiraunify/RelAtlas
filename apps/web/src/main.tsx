@@ -3,7 +3,6 @@ import { App } from './App';
 import './styles.css';
 import './desktop.css';
 import './settings.css';
-import '@fontsource-variable/inter';
 import { initializeAppearance } from './useTheme';
 
 initializeAppearance();

@@ -1,18 +1,26 @@
 import { tr } from './language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Globe, { type GlobeMethods } from 'react-globe.gl';
-import { Mesh, MeshPhongMaterial, Quaternion, Vector3, type Group } from 'three';
+import { MeshPhongMaterial, Quaternion, Vector3, type Group } from 'three';
 import type { GeographicData, GeoMarker } from '@relatlas/contracts';
 import { loadLand } from './land/load';
 import { createLandObject, stopLandObject, updateLandObject, recolorLandObject } from './land/scene';
 import type { LandData } from './land/format';
 import { releaseDetachedRenderer } from './graphics/resources';
 import type { ScenePalette } from './themes';
-import { hitTextBox, pointerRay } from './graphics/picking';
 import { useReleaseSelection } from './graphics/useReleaseSelection';
 import { titleHtml } from './MathTitle';
 
 const nativeClickHandledOnRelease = () => {};
+
+function placeLabel(datum: object) {
+  const marker = datum as GeoMarker;
+  const label = document.createElement('span');
+  label.className = 'globe-place-label';
+  label.dataset.entityId = marker.entityId;
+  label.textContent = marker.placeTitle;
+  return label;
+}
 
 const noLand: LandData[] = [];
 function surfacePath(start: GeoMarker, end: GeoMarker) {
@@ -107,32 +115,17 @@ export function GlobeView({ data, selectedId, onSelect, width, height, fitKey, r
       const p = position(marker, .009), visible = nearSide(p), screen = p.clone().project(camera);
       return { marker, visible, distance: Math.hypot(bounds.left + (screen.x + 1) * bounds.width / 2 - event.clientX, bounds.top + (1 - screen.y) * bounds.height / 2 - event.clientY) };
     }).filter(item => item.visible && item.distance <= 8).sort((a, b) => a.distance - b.distance);
-    let id = candidates[0]?.marker.entityId ?? null;
-    if (!id) {
-      const ray = pointerRay(camera, event.currentTarget, event.clientX, event.clientY);
-      let nearest = Infinity;
-      // Match public Three.js text geometry to the labels supplied by this view;
-      // no private globe.gl object tags or cached hover targets are required.
-      instance.scene().traverse(object => {
-        if (!(object instanceof Mesh) || object.geometry.type !== 'TextGeometry') return;
-        // The text mesh is offset from its geographic anchor by label layout.
-        const center = (object.parent ?? object).getWorldPosition(new Vector3());
-        if (!nearSide(center)) return;
-        const label = labels.find(marker => position(marker, .012).distanceTo(center) < .5);
-        if (!label) return;
-        const point = hitTextBox(ray, object);
-        if (point && point.distanceTo(cameraPosition) < nearest) { nearest = point.distanceTo(cameraPosition); id = label.entityId; }
-      });
-    }
+    const label = (event.target as Element).closest<HTMLElement>('.globe-place-label');
+    const id = candidates[0]?.marker.entityId ?? label?.dataset.entityId ?? null;
     selection.begin(event, id);
-  }}><div className="globe-render" style={{ visibility: presented ? 'visible' : 'hidden' }}><Globe ref={ref} width={width} height={height} backgroundColor={palette.background} globeMaterial={material} onGlobeReady={onGlobeReady}
+  }}><div className="globe-render" style={{ color: palette.geoLabel, visibility: presented ? 'visible' : 'hidden' }}><Globe ref={ref} width={width} height={height} backgroundColor={palette.background} globeMaterial={material} onGlobeReady={onGlobeReady}
     showAtmosphere atmosphereColor={palette.atmosphere} atmosphereAltitude={0.12} showGraticules
     customLayerData={land} customThreeObject={createLand} customThreeObjectUpdate={updateLandObject}
     pointsData={data.markers} pointLat="lat" pointLng="lng" pointAltitude={0.009} pointRadius={0.38}
     pointColor={marker => (marker as GeoMarker).entityId === selectedId ? palette.highlight : palette.marker}
     pointLabel={marker => { const m = marker as GeoMarker; return `<div class="graph-tooltip math-title">${titleHtml(`${m.title} · ${m.placeTitle}`)}</div>`; }}
-    onPointClick={nativeClickHandledOnRelease} onLabelClick={nativeClickHandledOnRelease}
-    labelsData={labels} labelLat="lat" labelLng="lng" labelText="placeTitle" labelSize={1.1} labelDotRadius={0} labelAltitude={0.012} labelColor={() => palette.geoLabel} labelResolution={2}
+    onPointClick={nativeClickHandledOnRelease}
+    htmlElementsData={labels} htmlLat="lat" htmlLng="lng" htmlElement={placeLabel} htmlAltitude={0.012} htmlTransitionDuration={0}
     pathsData={paths} pathPoints="coordinates" pathPointLat="lat" pathPointLng="lng" pathPointAlt={0.006}
     pathColor={() => palette.path} pathStroke={0.55} pathTransitionDuration={0}
     animateIn={false}

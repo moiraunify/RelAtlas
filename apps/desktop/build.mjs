@@ -2,7 +2,7 @@ import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -24,7 +24,10 @@ if (process.argv.includes('--package')) {
   const stage = path.join(root,'.data','desktop-'+version);
   await mkdir(stage, { recursive: true });
   await writeFile(path.join(stage,'package.json'), JSON.stringify({ ...require('./package.json'), name: 'relatlas', main: 'main.cjs' }));
-  for (const name of ['main.cjs','preload.cjs','titlebar.cjs','welcome.html','icon.ico']) await copyFile(path.join(dist,name),path.join(stage,name));
+  for (const name of ['main.cjs','preload.cjs','titlebar.cjs','icon.ico']) await copyFile(path.join(dist,name),path.join(stage,name));
+  // Installed launcher lives inside resources/app.asar next to resources/web.
+  const welcome = await readFile(path.join(dist, 'welcome.html'), 'utf8');
+  await writeFile(path.join(stage, 'welcome.html'), welcome.replace('../../web/dist/fonts/', '../web/fonts/'));
   await pack({ publish: 'never', projectDir: stage, targets: Platform.WINDOWS.createTarget(['nsis'], Arch.x64), config: {
     appId: 'com.relatlas.desktop', productName: 'RelAtlas', electronVersion: require('electron/package.json').version,
     electronDist: path.dirname(require('electron')), npmRebuild: false,

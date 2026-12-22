@@ -58,7 +58,7 @@ test('clicks, hand jitter and dragging open the pressed graph node only after re
 });
 
 test('world marker hit padding and place labels open an entity on release', async ({ page }) => {
-  const marker={id:'marker',entityId:'test-shanghai',placeId:'place',title:'上海实体',placeTitle:'Shanghai place label',lat:31.2,lng:121.5,precision:'city',reason:'test',edgeId:'located'};
+  const marker={id:'marker',entityId:'test-shanghai',placeId:'place',title:'上海实体',placeTitle:'上海・シャンハイ 상하이',lat:31.2,lng:121.5,precision:'city',reason:'test',edgeId:'located'};
   await page.route('**/api/v1/graphs/geographic',route=>route.fulfill({json:{markers:[marker],paths:[],revision:'test'}}));
   await page.route('**/api/v1/nodes/test-shanghai',route=>route.fulfill({json:{node:{id:marker.entityId,title:marker.title,kind:'person',projectIds:[],summary:'',tags:[],filePath:'test.md',revision:'test',demo:true},markdown:'',edges:[],relatedNodes:[]}}));
   await page.goto('/'); await page.getByRole('navigation').getByRole('button',{name:'世界',exact:true}).click();
@@ -75,12 +75,11 @@ test('world marker hit padding and place labels open an entity on release', asyn
   await page.reload();
   await page.getByRole('navigation').getByRole('button',{name:'世界',exact:true}).click();
   await expect(page.locator('.globe-render')).toBeVisible(); await inspectScene(page);
-  const label = await page.locator('.globe-stage').evaluate(element=>{
-    const w=window as any,b=element.getBoundingClientRect();let result:{x:number;y:number}|null=null;
-    for(const root of w.__pickObjects)root.traverse((o:any)=>{if(o.geometry?.type==='TextGeometry'){o.geometry.computeBoundingBox();const box=o.geometry.boundingBox;const p=new w.__pickThree.Vector3(box.min.x*.8+box.max.x*.2,(box.min.y+box.max.y)/2,0).applyMatrix4(o.matrixWorld).project(w.__pickCamera);result={x:b.left+(p.x+1)*b.width/2,y:b.top+(1-p.y)*b.height/2};}});
-    return result as {x:number;y:number}|null;
-  });
-  expect(label).not.toBeNull();
-  await page.mouse.move(label!.x,label!.y); await page.mouse.down(); await page.mouse.up();
+  const label = page.locator('.globe-place-label');
+  await expect(label).toHaveText(marker.placeTitle);
+  await label.hover();
+  await page.mouse.down();
+  await expect(page.locator('.detail-scroll')).toHaveCount(0);
+  await page.mouse.up();
   await expect(page.locator('.detail-properties code').nth(1)).toHaveText(marker.entityId);
 });

@@ -1,4 +1,4 @@
-import { isLanguage, resolveLocale, translate, type Language, type Message } from '../../language';
+import { isLanguage, readLanguage, resolveLocale, translate, type Language, type Message } from '../../language';
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, Tray, utilityProcess, type UtilityProcess } from 'electron';
 import path from 'node:path';
 import { appendFileSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -152,7 +152,7 @@ async function choose() {
     if (core) {
       if (next === vault) { open(); return; }
       const result = await dialog.showMessageBox({ type: 'question', buttons: [tr('取消'), tr('切换并重启')],
-        message: tr('切换到 ') + next + (resolveLocale(preference, systemLanguage()) === 'en' ? '?' : '？'), detail: tr('请先保存工作。当前工作台将关闭，已连接的 Agent 将改为访问新知识库。') });
+        message: tr('切换到 {path}？').replace('{path}', () => next), detail: tr('请先保存工作。当前工作台将关闭，已连接的 Agent 将改为访问新知识库。') });
       if (result.response !== 1 || quitting) return;
       save(next);
       app.relaunch();
@@ -238,7 +238,7 @@ else {
     session.defaultSession.setPermissionCheckHandler(() => false);
     try {
       const saved = readFileSync(languageFile, 'utf8').trim();
-      if (isLanguage(saved)) preference = saved;
+      preference = readLanguage(saved);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log(String(error));
     }

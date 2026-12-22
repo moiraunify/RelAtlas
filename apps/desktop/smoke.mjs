@@ -60,7 +60,7 @@ try {
   await language.selectOption('en');
   await page.getByLabel('App language').waitFor();
   assert(await client.evaluate(() => globalThis.testMenu.items.some(item => item.label === 'Quit RelAtlas')));
-  await language.selectOption('zh-TW');
+  await language.selectOption('zh-HK');
   await page.getByLabel('應用程式語言').waitFor();
   await language.selectOption('zh-CN');
   await page.getByText('返回应用', { exact: true }).click();

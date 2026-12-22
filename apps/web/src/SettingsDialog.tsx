@@ -1,4 +1,5 @@
 import { tr, labelFor, setLanguage, type Language } from './language';
+import { languages, languageNames } from '../../language';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Check, ChevronDown, Minus, Plus, RotateCcw, Sun, Settings } from 'lucide-react';
 import { appearanceControls, defaultGraphAppearance, type GraphAppearance } from './graph/appearance';
@@ -95,17 +96,16 @@ export function SettingsDialog({ language, display, appearance, onAppearance, on
           <h2>{tr('常规')}</h2>
           <Row title={tr('应用语言')} hint={tr('选择菜单和控件的显示语言。')}>
             <Picker label={tr('应用语言')} value={language} onChange={setLanguage}>
-              <option value="system">{tr('跟随系统')}</option>
-              <option value="zh-CN" lang="zh-CN">简体中文</option>
-              <option value="zh-TW" lang="zh-TW">繁體中文</option>
-              <option value="en" lang="en">English</option>
+              {languages.map(value => value === 'system'
+                ? <option key={value} value={value}>{tr('跟随系统')}</option>
+                : <option key={value} value={value} lang={value}>{languageNames[value]}</option>)}
             </Picker>
           </Row>
         </> : <>
         <h2>{tr('外观')}</h2>
         <p>{tr('选择应用中显示的颜色和字体。')}</p>
         <h3>{tr('视觉风格')}</h3>
-        <Row title={tr('颜色模式')} hint={p.mode==='system'?tr('正在跟随系统，当前为')+modes[shade]+tr('模式。'):tr('选择浅色、深色，或跟随系统设置。')}>
+        <Row title={tr('颜色模式')} hint={p.mode==='system'?tr('正在跟随系统，当前为{mode}模式。').replace('{mode}', () => modes[shade]):tr('选择浅色、深色，或跟随系统设置。')}>
           <div className="mode-options" role="radiogroup" aria-label={tr('颜色模式')}>
             {(Object.keys(modes) as Mode[]).map(mode=><label key={mode}>
               <input type="radio" name="color-mode" aria-label={modes[mode]} value={mode} checked={p.mode===mode} onChange={()=>update({mode})}/>

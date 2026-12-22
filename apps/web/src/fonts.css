@@ -1,0 +1,20 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/noto-sans-sc';
+@import '@fontsource-variable/noto-sans-hk';
+@import '@fontsource-variable/noto-sans-jp';
+@import '@fontsource-variable/noto-sans-kr';
+
+/* Prefer regional glyphs for shared Han characters. Keep all four families
+   available for mixed-language titles, even on a machine without CJK fonts. */
+:root {
+  --mono-font: ui-monospace, Consolas, Menlo, "DejaVu Sans Mono", var(--cjk), monospace;
+  --sc: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC Variable";
+  --hk: "PingFang HK", "Noto Sans CJK HK", "Noto Sans HK Variable", "Microsoft JhengHei UI";
+  --jp: "Yu Gothic UI", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP Variable";
+  --kr: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR Variable";
+}
+:root, option[lang] { --cjk: var(--sc), var(--hk), var(--jp), var(--kr); }
+:root:lang(zh-HK), option:lang(zh-HK) { --cjk: var(--hk), var(--sc), var(--jp), var(--kr); }
+:root:lang(ja), option:lang(ja) { --cjk: var(--jp), var(--kr), var(--sc), var(--hk); }
+:root:lang(ko), option:lang(ko) { --cjk: var(--kr), var(--jp), var(--sc), var(--hk); }
+option[lang] { font-family: "Inter Variable", var(--cjk), sans-serif; }

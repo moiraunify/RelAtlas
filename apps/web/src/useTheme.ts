@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'reac
 import { applyTheme, getTheme, themeStorageKey, themes } from './themes';
 
 export const fonts = {
-  inter: { name:'Inter', family:'"Inter Variable", "Microsoft YaHei UI", "PingFang SC", sans-serif' },
-  system: { name:'系统默认', family:'system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif' },
-  yahei: { name:'微软雅黑', family:'"Microsoft YaHei", "PingFang SC", sans-serif' },
-  song: { name:'宋体', family:'"SimSun", "Songti SC", "Noto Serif CJK SC", serif' },
-  kai: { name:'楷体', family:'"KaiTi", "Kaiti SC", "STKaiti", serif' },
+  inter: { name:'Inter', family:'"Inter Variable", var(--cjk), sans-serif' },
+  system: { name:'系统默认', family:'system-ui, "Segoe UI", var(--cjk), sans-serif' },
+  yahei: { name:'微软雅黑', family:'"Microsoft YaHei", "PingFang SC", var(--cjk), sans-serif' },
+  song: { name:'宋体', family:'"SimSun", "Songti SC", "Noto Serif CJK SC", var(--cjk), serif' },
+  kai: { name:'楷体', family:'"KaiTi", "Kaiti SC", "STKaiti", var(--cjk), serif' },
 } as const;
 type Font = keyof typeof fonts;
 export type Mode = 'system' | 'light' | 'dark';

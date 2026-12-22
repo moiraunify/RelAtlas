@@ -7,19 +7,22 @@ async function measure(page: Page) {
     const seen = new Set();
     for (const root of w.__labelObjects) root.traverse((object: any) => {
       if (seen.has(object)) return; seen.add(object);
-      if (object.isSprite && object.material.map?.image?.width === 640) plainWorldFont = 34 / 96 * object.scale.y;
-      if (object.isCSS2DObject && object.element.dataset.mathNodeId === 'welcome') {
-        const view = object.getWorldPosition(new Three.Vector3()).applyMatrix4(camera.matrixWorldInverse);
+      if (!object.isCSS2DObject) return;
+      const view = object.getWorldPosition(new Three.Vector3()).applyMatrix4(camera.matrixWorldInverse);
+      const pixels = parseFloat(getComputedStyle(object.element).fontSize);
+      const worldFont = pixels * 2 * -view.z / (element.clientHeight * camera.projectionMatrix.elements[5]);
+      if (object.element.dataset.mathNodeId === 'relatlas') plainWorldFont = worldFont;
+      if (object.element.dataset.mathNodeId === 'welcome') {
         mathDepth = -view.z;
-        fontPixels = parseFloat(getComputedStyle(object.element).fontSize);
-        mathWorldFont = fontPixels * 2 * mathDepth / (element.clientHeight * camera.projectionMatrix.elements[5]);
+        fontPixels = pixels;
+        mathWorldFont = worldFont;
       }
     });
     return { plainWorldFont, mathWorldFont, fontPixels, mathDepth };
   });
 }
 
-test('math labels match sprite text scale and follow camera zoom', async ({ page }) => {
+test('math labels match plain text scale and follow camera zoom', async ({ page }) => {
   const node = { id: 'welcome', title: '极限：$(1+x)^{1/x}$', kind: 'concept', projectIds: ['relatlas'], summary: '', tags: [], filePath: 'Notes/test.md', revision: 'scale-test', demo: true };
   const root = { ...node, id: 'relatlas', title: '普通文字', kind: 'project' };
   await page.route('**/api/v1/nodes/welcome', route => route.fulfill({ json: { node, markdown: '测试', edges: [], relatedNodes: [] } }));

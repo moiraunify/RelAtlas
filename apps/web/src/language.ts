@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { NodeKind } from '@relatlas/contracts';
-import { isLanguage, resolveLocale, translate, type Language, type Message } from '../../language';
+import { isLanguage, readLanguage, resolveLocale, translate, type Language, type Message } from '../../language';
 
 export type { Language };
 
@@ -19,7 +19,7 @@ const native = window.relAtlasLanguage;
 function read(): Language {
   try {
     const value = native?.preference ?? localStorage.getItem(key);
-    if (isLanguage(value)) return value;
+    return readLanguage(value);
   } catch { /* Storage may be disabled. */ }
   return 'system';
 }

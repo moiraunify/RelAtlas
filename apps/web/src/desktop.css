@@ -4,7 +4,7 @@
   --ink:var(--theme-text);
   --dim:var(--theme-muted);
   --highlight:var(--theme-link);
-  --serif:Georgia,"Songti SC","STSong",SimSun,serif;
+  --serif:Georgia,"Songti SC","STSong",SimSun,var(--cjk),serif;
   height:100dvh;overflow:hidden;position:relative;
   font:var(--ui-size)/1.6 var(--ui-font);
   color:var(--ink);
