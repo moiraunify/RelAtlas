@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
           bundle: true, minify: true, loader: { '.woff2': 'file' },
         });
         const require = createRequire(import.meta.url);
-        for (const name of ['inter', 'noto-sans-jp', 'noto-sans-kr', 'noto-sans-sc', 'noto-sans-hk']) {
+        for (const name of ['inter', 'noto-sans-thai', 'noto-sans-jp', 'noto-sans-kr', 'noto-sans-sc', 'noto-sans-hk']) {
           await copyFile(require.resolve(`@fontsource-variable/${name}/LICENSE`), join(outdir, name + '-LICENSE.txt'));
         }
       },

@@ -2,7 +2,7 @@
 
 基础工程通过 npm 使用下列项目。完整版本与依赖树记录于 `package-lock.json`，原始许可保留在各依赖目录。
 
-- [Noto Sans SC、HK、JP、KR](https://github.com/notofonts/noto-cjk) 通过 Fontsource 分发，采用 SIL Open Font License 1.1。离线 WOFF2 字体分片及各自许可随应用放在 `web/fonts/` 中。
+- [Noto Sans SC、HK、JP、KR](https://github.com/notofonts/noto-cjk) 和 [Noto Sans Thai](https://github.com/notofonts/thai) 通过 Fontsource 分发，采用 SIL Open Font License 1.1。离线 WOFF2 字体分片及各自许可随应用放在 `web/fonts/` 中。
 - [React](https://github.com/facebook/react)：界面，MIT。
 - [Vite](https://github.com/vitejs/vite)：开发与构建，MIT。
 - [Fastify](https://github.com/fastify/fastify)：HTTP 服务，MIT。

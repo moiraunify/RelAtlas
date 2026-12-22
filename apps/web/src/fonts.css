@@ -1,4 +1,5 @@
 @import '@fontsource-variable/inter';
+@import '@fontsource-variable/noto-sans-thai';
 @import '@fontsource-variable/noto-sans-sc';
 @import '@fontsource-variable/noto-sans-hk';
 @import '@fontsource-variable/noto-sans-jp';
@@ -13,8 +14,9 @@
   --jp: "Yu Gothic UI", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP Variable";
   --kr: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR Variable";
 }
-:root, option[lang] { --cjk: var(--sc), var(--hk), var(--jp), var(--kr); }
-:root:lang(zh-HK), option:lang(zh-HK) { --cjk: var(--hk), var(--sc), var(--jp), var(--kr); }
-:root:lang(ja), option:lang(ja) { --cjk: var(--jp), var(--kr), var(--sc), var(--hk); }
-:root:lang(ko), option:lang(ko) { --cjk: var(--kr), var(--jp), var(--sc), var(--hk); }
+:root, option[lang] { --cjk: var(--regional), "Noto Sans Thai Variable"; }
+:root, option[lang] { --regional: var(--sc), var(--hk), var(--jp), var(--kr); }
+:root:lang(zh-HK), option:lang(zh-HK) { --regional: var(--hk), var(--sc), var(--jp), var(--kr); }
+:root:lang(ja), option:lang(ja) { --regional: var(--jp), var(--kr), var(--sc), var(--hk); }
+:root:lang(ko), option:lang(ko) { --regional: var(--kr), var(--jp), var(--sc), var(--hk); }
 option[lang] { font-family: "Inter Variable", var(--cjk), sans-serif; }
