@@ -1,10 +1,9 @@
+import { tr, labelFor, setLanguage, type Language } from './language';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Check, ChevronDown, Minus, Plus, RotateCcw, Sun } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Minus, Plus, RotateCcw, Sun, Settings } from 'lucide-react';
 import { appearanceControls, defaultGraphAppearance, type GraphAppearance } from './graph/appearance';
 import { defaults, fonts, type Preferences, type Mode, type useTheme } from './useTheme';
 import { getTheme, themes, type Theme } from './themes';
-
-const modes: Record<Mode,string> = { system:'系统', light:'浅色', dark:'深色' };
 
 function Miniature({ theme }: { theme: Theme }) {
   return <svg viewBox="0 0 92 59" aria-hidden="true">
@@ -43,7 +42,7 @@ function Size({label,value,min,max,change}: {label:string;value:number;min:numbe
     setDraft(String(n));change(n);
   };
   return <div className="pref-size">
-    <button disabled={value<=min} aria-label={'减小'+label} onClick={()=>change(value-1)}><Minus size={14}/></button>
+    <button disabled={value<=min} aria-label={tr('减小')+label} onClick={()=>change(value-1)}><Minus size={14}/></button>
     <input type="number" min={min} max={max} aria-label={label} value={draft} onBlur={commit}
       onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
       onChange={e=>{
@@ -52,18 +51,26 @@ function Size({label,value,min,max,change}: {label:string;value:number;min:numbe
         if(Number.isInteger(n)&&n>=min&&n<=max)change(n);
       }}/>
     <span>px</span>
-    <button disabled={value>=max} aria-label={'增大'+label} onClick={()=>change(value+1)}><Plus size={14}/></button>
+    <button disabled={value>=max} aria-label={tr('增大')+label} onClick={()=>change(value+1)}><Plus size={14}/></button>
   </div>;
 }
-export function SettingsDialog({ display, appearance, onAppearance, onClose }: {
+export function SettingsDialog({ language, display, appearance, onAppearance, onClose }: {
+  language:Language;
   display:ReturnType<typeof useTheme>;
   appearance:GraphAppearance;onAppearance:(value:GraphAppearance)=>void;onClose:()=>void;
 }) {
+  const modes: Record<Mode,string> = { system:tr('系统'), light:tr('浅色'), dark:tr('深色') };
+
+  const [section, setSection] = useState<'general'|'appearance'>('general');
+  function navigate(next: typeof section) {
+    setSection(next);
+    content.current?.scrollTo({top:0});
+  }
   const {theme,shade,preferences:p,update}=display;
   const dialog=useRef<HTMLDialogElement>(null);
   const content=useRef<HTMLDivElement>(null);
   const [expanded,setExpanded]=useState(true);
-  const fontOptions=Object.entries(fonts).map(([id,font])=><option key={id} value={id}>{font.name}</option>);
+  const fontOptions=Object.entries(fonts).map(([id,font])=><option key={id} value={id}>{labelFor(font.name)}</option>);
   useEffect(()=>{
     const previous=document.activeElement as HTMLElement|null, element=dialog.current!;
     element.showModal();
@@ -73,21 +80,33 @@ export function SettingsDialog({ display, appearance, onAppearance, onClose }: {
     update({uiSize:defaults.uiSize,contentSize:defaults.contentSize,contentFont:defaults.contentFont});
     onAppearance(defaultGraphAppearance);
   }
-  return <dialog ref={dialog} className="settings-dialog" aria-label="设置" onCancel={e=>{e.preventDefault();onClose();}}>
+  return <dialog ref={dialog} className="settings-dialog" aria-label={tr('设置')} onCancel={e=>{e.preventDefault();onClose();}}>
     <aside className="settings-rail">
-      <button className="settings-return" onClick={onClose}><ArrowLeft size={18}/>返回应用</button>
-      <nav aria-label="设置分类">
-        <small>应用</small>
-        <button aria-current="page" onClick={()=>content.current?.scrollTo({top:0})}><Sun size={18}/>外观</button>
+      <button className="settings-return" onClick={onClose}><ArrowLeft size={18}/>{tr('返回应用')}</button>
+      <nav aria-label={tr('设置分类')}>
+        <small>{tr('应用')}</small>
+        <button aria-current={section==='general'?'page':undefined} onClick={()=>navigate('general')}><Settings size={18}/>{tr('常规')}</button>
+        <button aria-current={section==='appearance'?'page':undefined} onClick={()=>navigate('appearance')}><Sun size={18}/>{tr('外观')}</button>
       </nav>
     </aside>
     <div className="settings-content" ref={content}>
       <div className="settings-sheet">
-        <h2>外观</h2>
-        <p>选择应用中显示的颜色和字体。</p>
-        <h3>视觉风格</h3>
-        <Row title="颜色模式" hint={p.mode==='system'?'正在跟随系统，当前为'+modes[shade]+'模式。':'选择浅色、深色，或跟随系统设置。'}>
-          <div className="mode-options" role="radiogroup" aria-label="颜色模式">
+        {section==='general' ? <>
+          <h2>{tr('常规')}</h2>
+          <Row title={tr('应用语言')} hint={tr('选择菜单和控件的显示语言。')}>
+            <Picker label={tr('应用语言')} value={language} onChange={setLanguage}>
+              <option value="system">{tr('跟随系统')}</option>
+              <option value="zh-CN" lang="zh-CN">简体中文</option>
+              <option value="zh-TW" lang="zh-TW">繁體中文</option>
+              <option value="en" lang="en">English</option>
+            </Picker>
+          </Row>
+        </> : <>
+        <h2>{tr('外观')}</h2>
+        <p>{tr('选择应用中显示的颜色和字体。')}</p>
+        <h3>{tr('视觉风格')}</h3>
+        <Row title={tr('颜色模式')} hint={p.mode==='system'?tr('正在跟随系统，当前为')+modes[shade]+tr('模式。'):tr('选择浅色、深色，或跟随系统设置。')}>
+          <div className="mode-options" role="radiogroup" aria-label={tr('颜色模式')}>
             {(Object.keys(modes) as Mode[]).map(mode=><label key={mode}>
               <input type="radio" name="color-mode" aria-label={modes[mode]} value={mode} checked={p.mode===mode} onChange={()=>update({mode})}/>
               <span className="mode-preview">
@@ -99,41 +118,42 @@ export function SettingsDialog({ display, appearance, onAppearance, onClose }: {
             </label>)}
           </div>
         </Row>
-        <Row title="主题" hint={'分别记住浅色和深色模式的配色。'}>
-          <Picker label="主题" value={theme.id} onChange={id=>update({[shade]:id})}
+        <Row title={tr('主题')} hint={tr('分别记住浅色和深色模式的配色。')}>
+          <Picker label={tr('主题')} value={theme.id} onChange={id=>update({[shade]:id})}
             icon={<span className="pref-swatch" style={{background:theme.background,color:theme.accent}}>Aa</span>}>
             {themes.filter(t=>t.appearance===shade).map(t=><option key={t.id} value={t.id}>
-              {t.id==='relatlas'?'RelAtlas · 原始冷蓝（默认）':t.id==='academy'?'学院蓝白（默认）':t.name+' · '+t.description}
+              {t.id==='relatlas'?tr('RelAtlas · 原始冷蓝（默认）'):t.id==='academy'?tr('学院蓝白（默认）'):t.name+' · '+labelFor(t.description)}
             </option>)}
           </Picker>
         </Row>
-        <Row title="字体" hint="用于菜单、按钮和其他界面文字。">
-          <Picker label="字体" value={p.font} onChange={font=>update({font:font as Preferences['font']})}>{fontOptions}</Picker>
+        <Row title={tr('字体')} hint={tr('用于菜单、按钮和其他界面文字。')}>
+          <Picker label={tr('字体')} value={p.font} onChange={font=>update({font:font as Preferences['font']})}>{fontOptions}</Picker>
         </Row>
         <div className="advanced-heading">
-          <button aria-expanded={expanded} aria-controls="advanced-settings" onClick={()=>setExpanded(!expanded)}>高级<ChevronDown size={16}/></button>
-          <button className="appearance-reset" onClick={resetAdvanced} title="仅重置高级选项"><RotateCcw size={14}/>恢复默认</button>
+          <button aria-expanded={expanded} aria-controls="advanced-settings" onClick={()=>setExpanded(!expanded)}>{tr('高级')}<ChevronDown size={16}/></button>
+          <button className="appearance-reset" onClick={resetAdvanced} title={tr('仅重置高级选项')}><RotateCcw size={14}/>{tr('恢复默认')}</button>
         </div>
         <section hidden={!expanded} id="advanced-settings">
-          <Row title="界面字号" hint="调整导航、菜单和控件的文字大小。">
-            <Size label="界面字号" value={p.uiSize} min={12} max={18} change={uiSize=>update({uiSize})}/>
+          <Row title={tr('界面字号')} hint={tr('调整导航、菜单和控件的文字大小。')}>
+            <Size label={tr('界面字号')} value={p.uiSize} min={12} max={18} change={uiSize=>update({uiSize})}/>
           </Row>
-          <Row title="内容字体" hint="单独设置文档正文的字体。">
-            <Picker label="内容字体" value={p.contentFont} onChange={contentFont=>update({contentFont:contentFont as Preferences['contentFont']})}>
-              <option value="inherit">跟随界面</option>{fontOptions}
+          <Row title={tr('内容字体')} hint={tr('单独设置文档正文的字体。')}>
+            <Picker label={tr('内容字体')} value={p.contentFont} onChange={contentFont=>update({contentFont:contentFont as Preferences['contentFont']})}>
+              <option value="inherit">{tr('跟随界面')}</option>{fontOptions}
             </Picker>
           </Row>
-          <Row title="内容字号" hint="与阅读栏的字号按钮同步。">
-            <Size label="内容字号" value={p.contentSize} min={14} max={25} change={contentSize=>update({contentSize})}/>
+          <Row title={tr('内容字号')} hint={tr('与阅读栏的字号按钮同步。')}>
+            <Size label={tr('内容字号')} value={p.contentSize} min={14} max={25} change={contentSize=>update({contentSize})}/>
           </Row>
-          {appearanceControls.map(({key,label,min,max},i)=><Row key={key} title={label} hint={i===0?'以下四项适用于图谱和全局视图。':undefined}>
+          {appearanceControls.map(({key,label,min,max},i)=><Row key={key} title={labelFor(label)} hint={i===0?tr('以下四项适用于图谱和全局视图。'):undefined}>
             <div className="pref-slider">
-              <input type="range" aria-label={label} min={min} max={max} step={5} value={appearance[key]} aria-valuetext={appearance[key]+'%'}
+              <input type="range" aria-label={labelFor(label)} min={min} max={max} step={5} value={appearance[key]} aria-valuetext={appearance[key]+'%'}
                 onChange={e=>onAppearance({...appearance,[key]:e.currentTarget.valueAsNumber})}/>
               <span>{appearance[key]}%</span>
             </div>
           </Row>)}
         </section>
+        </>}
       </div>
     </div>
   </dialog>;

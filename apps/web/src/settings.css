@@ -28,6 +28,7 @@ html[data-native-toolbar] .settings-dialog {
 .settings-content{min-width:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--theme-border) transparent}
 .settings-sheet{max-width:960px;padding:clamp(26px,4.4vh,54px) clamp(32px,5vw,82px) 70px;margin:auto}
 .settings-sheet h2{font:600 2em/1.3 var(--ui-font);letter-spacing:-.035em;margin:0 0 6px}
+.settings-sheet>h2+.pref-row{margin-top:28px}
 .settings-sheet>p{font-size:1em;color:var(--theme-muted);margin:0}
 .settings-sheet h3{margin:36px 0 0;padding-bottom:14px;font:600 1.04em/1.5 var(--ui-font)}
 .pref-row,.advanced-heading{display:flex;align-items:center;justify-content:space-between;gap:18px}
@@ -71,7 +72,8 @@ html[data-native-toolbar] .settings-dialog {
 @media(max-width:800px){
   .settings-dialog[open]{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
   .settings-rail{padding:5px 11px;border-right:none;border-bottom:var(--rule)}
-  .settings-rail nav{display:none}
+  .settings-rail nav{display:flex;gap:4px;flex-wrap:wrap}
+  .settings-rail nav small{display:none}
   .settings-rail button{width:fit-content}
   .settings-sheet{padding:22px 20px 54px}
   .settings-sheet h3{margin-top:24px}

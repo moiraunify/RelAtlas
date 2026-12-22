@@ -37,7 +37,10 @@ async function probeColors(page: Page) {
 async function colors(page: Page, selector: string) {
   return page.locator(selector).evaluate(canvas => [...(window as any).__themeFrames.get(canvas).colors].sort());
 }
-const open = (page: Page) => page.getByRole('button', { name: '设置', exact: true }).click();
+async function open(page: Page) {
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: '外观', exact: true }).click();
+}
 async function choose(page:Page,name:string){
   const t=themes.find(item=>item.name===name)!;
   const dialog=page.getByRole('dialog',{name:'设置'});

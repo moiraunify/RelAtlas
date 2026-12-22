@@ -1,3 +1,4 @@
+import { isLanguage, resolveLocale, translate, type Language, type Message } from '../../language';
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, Tray, utilityProcess, type UtilityProcess } from 'electron';
 import path from 'node:path';
 import { appendFileSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -27,6 +28,28 @@ function guard(window: BrowserWindow) {
   });
   window.webContents.on('will-redirect', event => event.preventDefault());
 }
+
+const languageFile = path.join(app.getPath('userData'), 'language.txt');
+let preference: Language = 'system';
+function systemLanguage() {
+  return app.getPreferredSystemLanguages()[0] || app.getSystemLocale();
+}
+function tr(key: Message) {
+  return translate(resolveLocale(preference, systemLanguage()), key);
+}
+ipcMain.on('read-language', event => {
+  event.returnValue = { preference, system: systemLanguage() };
+});
+ipcMain.on('save-language', (event, value) => {
+  const win = workbench;
+  if (!win || win.isDestroyed() || event.sender !== win.webContents ||
+      event.senderFrame !== win.webContents.mainFrame || new URL(event.sender.getURL()).origin !== url ||
+      !isLanguage(value)) return;
+  preference = value;
+  try { writeFileSync(languageFile, value, 'utf8'); } catch (error) { log(String(error)); }
+  windowMenu(win);
+  menu();
+});
 
 let toolbar = { color: '#090d14', symbolColor: '#e2ebf7', height: 48 };
 ipcMain.on('toolbar-colors', (event, color, symbolColor) => {
@@ -59,6 +82,19 @@ function showLauncher(message?: string) {
   win.show();
 }
 
+function windowMenu(win: BrowserWindow) {
+  win.setMenu(Menu.buildFromTemplate([
+    { label: tr('知识库'), submenu: [
+      { label: tr('打开所在目录'), accelerator: 'Ctrl+Shift+O', click: () => void shell.openPath(vault) },
+      { label: tr('切换知识库…'), click: () => void choose() },
+      { type: 'separator' }, { label: tr('关闭到托盘'), accelerator: 'Ctrl+W', click: () => win.close() },
+      { label: tr('退出 RelAtlas'), accelerator: 'Ctrl+Q', click: () => app.quit() },
+    ] },
+    { label: tr('编辑'), submenu: [{ role: 'undo', label: tr('撤销') }, { role: 'redo', label: tr('重做') }, { role: 'cut', label: tr('剪切') }, { role: 'copy', label: tr('复制') }, { role: 'paste', label: tr('粘贴') }, { role: 'selectAll', label: tr('全选') }] },
+    { label: tr('视图'), submenu: [{ role: 'reload', label: tr('刷新') }, { role: 'zoomIn', label: tr('放大') }, { role: 'zoomOut', label: tr('缩小') }, { role: 'resetZoom', label: tr('重置缩放') }, { role: 'togglefullscreen', label: tr('切换全屏') }] },
+  ]));
+}
+
 function open() {
   if (quitting) return;
   if (!url) { launcher?.show(); return; }
@@ -73,23 +109,14 @@ function open() {
     titleBarStyle: 'hidden', titleBarOverlay: toolbar,
     webPreferences: { preload: path.join(__dirname,'titlebar.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged } });
   guard(win);
-  win.setMenu(Menu.buildFromTemplate([
-    { label: '知识库', submenu: [
-      { label: '打开所在目录', accelerator: 'Ctrl+Shift+O', click: () => void shell.openPath(vault) },
-      { label: '切换知识库…', click: () => void choose() },
-      { type: 'separator' }, { label: '关闭到托盘', accelerator: 'Ctrl+W', click: () => win.close() },
-      { label: '退出 RelAtlas', accelerator: 'Ctrl+Q', click: () => app.quit() },
-    ] },
-    { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: '视图', submenu: [{ role: 'reload' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { role: 'togglefullscreen' }] },
-  ]));
+  windowMenu(win);
   if (maximized) win.maximize();
   win.on('close', () => { bounds = win.getNormalBounds(); maximized = win.isMaximized(); });
   win.on('closed', () => {
     workbench = undefined;
     if (!quitting && url && !notified) {
       notified = true;
-      tray.displayBalloon({ title: 'RelAtlas 仍在运行', content: '双击图标恢复工作台，右键可退出知识服务。' });
+      tray.displayBalloon({ title: tr('RelAtlas 仍在运行'), content: tr('双击图标恢复工作台，右键可退出知识服务。') });
     }
   });
   win.webContents.on('render-process-gone', (_, details) => {
@@ -97,20 +124,20 @@ function open() {
     if (!quitting && !win.isDestroyed()) win.destroy();
   });
   void win.loadURL(url + '/?desktop=' + key).catch(error => {
-    if (!win.isDestroyed() && !quitting) { log(String(error)); dialog.showErrorBox('无法加载工作台', '请从托盘退出后重新启动。'); }
+    if (!win.isDestroyed() && !quitting) { log(String(error)); dialog.showErrorBox(tr('无法加载工作台'), tr('请从托盘退出后重新启动。')); }
   });
 }
 
 function menu() {
   tray.setToolTip(url ? 'RelAtlas · ' + url : 'RelAtlas Desktop Preview');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '打开 RelAtlas', click: open },
-    { label: url ? '知识服务  ·  ' + url : core ? '正在启动知识服务…' : '等待选择知识库', enabled: false },
+    { label: tr('打开 RelAtlas'), click: open },
+    { label: url ? tr('知识服务  ·  ') + url : core ? tr('正在启动知识服务…') : tr('等待选择知识库'), enabled: false },
     { type: 'separator' },
-    { label: '打开知识库目录', enabled: !!url, click: () => void shell.openPath(vault) },
-    { label: '切换知识库…', enabled: !!url, click: () => void choose() },
+    { label: tr('打开知识库目录'), enabled: !!url, click: () => void shell.openPath(vault) },
+    { label: tr('切换知识库…'), enabled: !!url, click: () => void choose() },
     { type: 'separator' },
-    { label: '退出 RelAtlas', click: () => app.quit() },
+    { label: tr('退出 RelAtlas'), click: () => app.quit() },
   ]));
 }
 
@@ -118,20 +145,20 @@ async function choose() {
   if (choosing || quitting || (core && !url)) return;
   choosing = true;
   try {
-    const { filePaths } = await dialog.showOpenDialog({ title: '选择 Markdown 知识库或创建空文件夹',
+    const { filePaths } = await dialog.showOpenDialog({ title: tr('选择 Markdown 知识库或创建空文件夹'),
       properties: ['openDirectory', 'createDirectory'], defaultPath: vault || app.getPath('documents') });
     if (!filePaths.length || quitting) return;
     const next = realpathSync.native(filePaths[0]);
     if (core) {
       if (next === vault) { open(); return; }
-      const result = await dialog.showMessageBox({ type: 'question', buttons: ['取消', '切换并重启'],
-        message: '切换到 ' + next + '？', detail: '请先保存工作。当前工作台将关闭，已连接的 Agent 将改为访问新知识库。' });
+      const result = await dialog.showMessageBox({ type: 'question', buttons: [tr('取消'), tr('切换并重启')],
+        message: tr('切换到 ') + next + (resolveLocale(preference, systemLanguage()) === 'en' ? '?' : '？'), detail: tr('请先保存工作。当前工作台将关闭，已连接的 Agent 将改为访问新知识库。') });
       if (result.response !== 1 || quitting) return;
       save(next);
       app.relaunch();
       app.quit();
     } else start(next);
-  } catch (error) { dialog.showErrorBox('无法打开知识库', String(error)); }
+  } catch (error) { dialog.showErrorBox(tr('无法打开知识库'), String(error)); }
   finally { choosing = false; }
 }
 
@@ -143,7 +170,7 @@ function save(directory: string) {
 function start(directory: string) {
   if (core || quitting) return;
   if (!path.isAbsolute(directory) || !statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
-    showLauncher('找不到上次打开的知识库，请检查磁盘或重新选择文件夹。');
+    showLauncher(tr('找不到上次打开的知识库，请检查磁盘或重新选择文件夹。'));
     return;
   }
   vault = directory;
@@ -152,10 +179,10 @@ function start(directory: string) {
   child.stderr?.on('data', data => log(String(data)));
   child.stdout?.resume();
   menu();
-  showLauncher('正在读取 Markdown 文件并准备本地索引…');
-  let reason = '知识服务意外停止，请重新选择文件夹。';
+  showLauncher(tr('正在读取 Markdown 文件并准备本地索引…'));
+  let reason = tr('知识服务意外停止，请重新选择文件夹。');
   const timeout = setTimeout(() => {
-    reason = '启动超时，请检查文件夹权限和知识库大小。';
+    reason = tr('启动超时，请检查文件夹权限和知识库大小。');
     child.kill();
   }, 120000);
   child.on('error', (type, location) => log('Core ' + type + ' ' + location));
@@ -163,7 +190,7 @@ function start(directory: string) {
     if (quitting || child !== core) return;
     if (data.error) {
       log(data.error);
-      reason = '无法启动知识服务。请检查目录权限或查看 desktop.log。';
+      reason = tr('无法启动知识服务。请检查目录权限或查看 desktop.log。');
       child.kill();
       return;
     }
@@ -209,6 +236,12 @@ else {
   void app.whenReady().then(() => {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
+    try {
+      const saved = readFileSync(languageFile, 'utf8').trim();
+      if (isLanguage(saved)) preference = saved;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log(String(error));
+    }
     Menu.setApplicationMenu(null);
     tray = new Tray(icon);
     tray.on('double-click', open);

@@ -1,3 +1,4 @@
+import { tr } from './language';
 import { Component, Fragment, createRef, type ReactNode } from 'react';
 import { Globe2 } from 'lucide-react';
 import { wasReleased } from './graphics/resources';
@@ -39,8 +40,8 @@ export class CanvasBoundary extends Component<{ children: ReactNode }, { failed:
     const { failed, recovering, generation } = this.state;
     return <div className="canvas-boundary" ref={this.root}>
       {!failed && <div className="canvas-boundary-surface" ref={this.surface} style={{ visibility: recovering ? 'hidden' : 'visible' }}><Fragment key={generation}>{this.props.children}</Fragment></div>}
-      {recovering && <div className="canvas-fallback" role="status">正在恢复三维视图…</div>}
-      {failed && <div className="canvas-fallback" role="alert"><Globe2 size={38} /><h3>三维视图暂不可用</h3><p>图形画布未能正常工作，知识阅读仍然可用。</p><button className="canvas-retry" onClick={this.retry}>重新加载视图</button></div>}
+      {recovering && <div className="canvas-fallback" role="status">{tr('正在恢复三维视图…')}</div>}
+      {failed && <div className="canvas-fallback" role="alert"><Globe2 size={38} /><h3>{tr('三维视图暂不可用')}</h3><p>{tr('图形画布未能正常工作，知识阅读仍然可用。')}</p><button className="canvas-retry" onClick={this.retry}>{tr('重新加载视图')}</button></div>}
     </div>;
   }
 }

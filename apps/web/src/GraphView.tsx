@@ -1,3 +1,4 @@
+import { tr } from './language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ForceGraph3D, { type ForceGraphMethods } from 'react-force-graph-3d';
 import { AdditiveBlending, CanvasTexture, Group, Mesh, MeshBasicMaterial, SphereGeometry, Sprite, SpriteMaterial } from 'three';
@@ -239,7 +240,7 @@ export function GraphView({ desktop, data, selectedId, onSelect, width, height, 
     onNodeClick={nativeClickHandledOnRelease}
     onNodeDrag={node => selection.dragged(node.id)}
   /></div>
-  {!presented && <div className="canvas-fallback" role="status">{global ? '正在准备完整全局视图…' : '正在准备完整图谱…'}</div>}
-  {presented && !graph.nodes.length && <div className="canvas-fallback">{global ? '暂无全局关系' : '当前项目暂无知识对象'}</div>}
+  {!presented && <div className="canvas-fallback" role="status">{global ? tr('正在准备完整全局视图…') : tr('正在准备完整图谱…')}</div>}
+  {presented && !graph.nodes.length && <div className="canvas-fallback">{global ? tr('暂无全局关系') : tr('当前项目暂无知识对象')}</div>}
   </div>;
 }

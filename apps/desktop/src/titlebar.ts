@@ -1,6 +1,10 @@
-import { ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer } from 'electron';
 
-// Read only the two tokens applied by the theme manager. No privileged API is exposed to the page.
+contextBridge.exposeInMainWorld('relAtlasLanguage', {
+  ...ipcRenderer.sendSync('read-language'),
+  save: (language: string) => ipcRenderer.send('save-language', language),
+});
+
 window.addEventListener('DOMContentLoaded', () => {
   const root = document.documentElement;
   root.dataset.nativeToolbar = 'true';

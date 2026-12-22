@@ -54,6 +54,16 @@ try {
   console.log('Core', origin);
   if (blocker.listening) assert.notEqual(new URL(origin).port,'4310');
   page.setDefaultTimeout(8000);
+  await page.locator('.settings-button').click();
+  const language = page.locator('dialog[open] select');
+  assert.equal(await language.inputValue(), 'system');
+  await language.selectOption('en');
+  await page.getByLabel('App language').waitFor();
+  assert(await client.evaluate(() => globalThis.testMenu.items.some(item => item.label === 'Quit RelAtlas')));
+  await language.selectOption('zh-TW');
+  await page.getByLabel('應用程式語言').waitFor();
+  await language.selectOption('zh-CN');
+  await page.getByText('返回应用', { exact: true }).click();
   await page.getByRole('button',{name:'新建项目',exact:true}).click();
   await page.getByLabel('项目名称').fill('桌面测试');
   await page.getByRole('button',{name:'创建项目',exact:true}).click();
@@ -98,6 +108,8 @@ try {
   const restored = find();
   assert(restored,'Expected workbench after restart');
   await restored.getByText('桌面测试',{exact:true}).first().waitFor({timeout:6000});
-  console.log('Saved Vault loaded');
+  await restored.locator('.settings-button').click({timeout:5000});
+  assert.equal(await restored.getByLabel('应用语言').inputValue(), 'zh-CN');
+  console.log('Saved Vault and language loaded');
 } finally { await restart.close(); }
 console.log('Desktop smoke passed');

@@ -1,3 +1,4 @@
+import { tr } from './language';
 import type { Diagnostic, GraphRevisions, IndexSync, MutationReceipt, ProjectCreateInput, ProjectCreateResult } from '@relatlas/contracts';
 
 export type Status = {
@@ -17,11 +18,11 @@ export class ApiError extends Error {
 async function request<T>(route: string, options: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1${route}`, options);
   const data = await response.json().catch(() => {
-    throw new ApiError(`服务响应无法读取 (${response.status})`, response.status, 'INVALID_RESPONSE');
+    throw new ApiError(`${tr('服务响应无法读取')} (${response.status})`, response.status, 'INVALID_RESPONSE');
   });
   if (!response.ok) {
     const error = data?.error;
-    throw new ApiError(error?.message || `请求失败 ${response.status}`, response.status, error?.code || 'REQUEST_FAILED', error?.receipt);
+    throw new ApiError(error?.message || `${tr('请求失败')} ${response.status}`, response.status, error?.code || 'REQUEST_FAILED', error?.receipt);
   }
   return data;
 }

@@ -37,8 +37,10 @@ test('formula titles render in details, graph labels, search, relations and hove
   const color = await label.evaluate(el => getComputedStyle(el).color);
   const canvas = await page.locator('.graph-render canvas').elementHandle();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page.getByRole('dialog', { name: '设置' }).getByRole('radio', { name: 'Forest', exact: true }).check();
-  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await page.getByRole('button', { name: '外观', exact: true }).click();
+  await page.getByRole('radio', { name: '浅色', exact: true }).check();
+  await page.getByLabel('主题', { exact: true }).selectOption('forest');
+  await page.getByRole('button', { name: '返回应用', exact: true }).click();
   await expect.poll(() => label.evaluate(el => getComputedStyle(el).color)).not.toBe(color);
   expect(await canvas!.evaluate(el => el === document.querySelector('.graph-render canvas'))).toBe(true);
   await expect(label.locator('.katex')).toBeVisible();
